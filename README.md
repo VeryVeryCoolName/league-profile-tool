@@ -31,7 +31,7 @@ Choose the version that fits your setup:
 
 # [Download the Installer](https://github.com/VeryVeryCoolName/league-profile-tool/releases/download/V3.6.2/League.Profile.Tool.Setup.3.6.2.exe)
 # [Download the 64-bit Portable ZIP](https://github.com/VeryVeryCoolName/league-profile-tool/releases/download/V3.6.2/LeagueProfileTool.zip)
-# [MSIX Package COMING SOON]()
+# [MSIX Package (NOT COMING SOON ANYMORE)]()
 
 Windows 10 or 11 (64-bit) is required. League of Legends itself no longer runs on 32-bit Windows, so 32-bit builds are no longer published.
 
