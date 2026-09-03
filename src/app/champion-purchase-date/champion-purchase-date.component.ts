@@ -20,6 +20,13 @@ export class ChampionPurchaseDateComponent implements OnInit {
   public ownershipLoading = true;
   public ownershipError = '';
   public showingSkins = false;
+  public rosters = [
+    {id: 'modern', label: 'Modern'},
+    {id: 'classic', label: 'Classic'}
+  ];
+  public activeRoster = this.rosters[0].id;
+  public availableRosters: Array<{id: string; label: string}> = [];
+  public filteredChamps = [];
   public searchText: string;
   public sortedData = [];
   public currentVersion = '';
@@ -81,6 +88,8 @@ export class ChampionPurchaseDateComponent implements OnInit {
 
   private async getOwnership(): Promise<void> {
     this.ownedChamps = [];
+    this.filteredChamps = [];
+    this.availableRosters = [];
     this.ownershipLoading = true;
     this.ownershipError = '';
     try {
@@ -113,6 +122,7 @@ export class ChampionPurchaseDateComponent implements OnInit {
           name: isClassic
             ? `Classic ${this.displayChampionName(champion, champion.alias)}`
             : this.displayChampionName(champion, champion.alias),
+          roster: isClassic ? 'classic' : 'modern',
           purchased: this.formatPurchaseDate(champion.purchased),
           purchasedHidden: Number(champion.purchased) || 0,
           skins: [],
@@ -138,11 +148,38 @@ export class ChampionPurchaseDateComponent implements OnInit {
       this.ownedChamps = ownedChamps.sort((a, b) => {
         return compare(a.purchasedHidden, b.purchasedHidden, true);
       });
+      this.updateAvailableRosters();
+      this.refreshChampionView();
       this.ownershipLoading = false;
     } catch (error) {
       console.error('[LCU] failed to load champion ownership', error);
       this.failOwnership('Could not load champion ownership from LCU.');
     }
+  }
+
+  private updateAvailableRosters(): void {
+    const champions = this.ownedChamps || [];
+    this.availableRosters = this.rosters.filter(roster => {
+      return champions.some(champion => this.championRoster(champion) === roster.id);
+    });
+    if (this.availableRosters.length && !this.availableRosters.some(roster => roster.id === this.activeRoster)) {
+      this.activeRoster = this.availableRosters[0].id;
+    }
+  }
+
+  public setRoster(rosterId: string): void {
+    if (this.activeRoster === rosterId) return;
+    this.activeRoster = rosterId;
+    this.refreshChampionView();
+  }
+
+  private championRoster(champion: Record<string, unknown>): string {
+    return String(champion && champion.roster || this.rosters[0].id);
+  }
+
+  public refreshChampionView(): void {
+    const champions = this.ownedChamps || [];
+    this.filteredChamps = champions.filter(champion => this.championRoster(champion) === this.activeRoster);
   }
 
   private getDataDragonAlias(alias: string): string {
@@ -174,6 +211,8 @@ export class ChampionPurchaseDateComponent implements OnInit {
 
   private failOwnership(message: string) {
     this.ownedChamps = [];
+    this.filteredChamps = [];
+    this.availableRosters = [];
     this.ownershipLoading = false;
     this.ownershipError = message;
   }
@@ -188,5 +227,6 @@ export class ChampionPurchaseDateComponent implements OnInit {
 }
 
 function compare(a: number | string, b: number | string, isAsc: boolean) {
+  if (a === b) return 0;
   return (a < b ? -1 : 1) * (isAsc ? 1 : -1);
 }
