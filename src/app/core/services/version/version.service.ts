@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import {firstValueFrom, Observable, shareReplay} from 'rxjs';
+import {catchError, firstValueFrom, Observable, of, shareReplay, tap} from 'rxjs';
 import {timeout} from 'rxjs/operators';
 
 @Injectable({
@@ -16,8 +16,15 @@ export class VersionService {
   ];
   private readonly githubVersionTimeoutMs = 5000;
   private readonly githubVersionRetryDelayMs = 2000;
+  private readonly dataDragonVersionCacheKey = 'league-profile-tool.data-dragon-version';
   private readonly dataDragonVersions = this.http
     .get<string[]>('https://ddragon.leagueoflegends.com/api/versions.json')
+    .pipe(timeout(8000), catchError(() => of(this.cachedDataDragonVersion())))
+    .pipe(tap(versions => {
+      if (versions.length) {
+        try { localStorage.setItem(this.dataDragonVersionCacheKey, versions[0]); } catch {}
+      }
+    }))
     .pipe(shareReplay({bufferSize: 1, refCount: false}));
   private latestVersionPromise: Promise<string> | null = null;
 
@@ -26,6 +33,15 @@ export class VersionService {
 
   apiVersion(): Observable<string[]> {
     return this.dataDragonVersions;
+  }
+
+  private cachedDataDragonVersion(): string[] {
+    try {
+      const cached = localStorage.getItem(this.dataDragonVersionCacheKey) || '';
+      return cached ? [cached] : [];
+    } catch {
+      return [];
+    }
   }
 
   async latestGithubVersion(): Promise<string> {

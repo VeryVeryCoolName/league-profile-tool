@@ -90,7 +90,10 @@ export class CustomiconComponent implements OnInit, OnDestroy {
 
   private loadIcons(): void {
     if (this.iconSubscription) return;
-    this.iconSubscription = this.championData.getAllSummonerIcons().subscribe(icons => {
+    const iconRequest = this.dataDragonVersion
+      ? this.championData.getProfileIcons(this.dataDragonVersion)
+      : this.championData.getAllSummonerIcons();
+    this.iconSubscription = iconRequest.subscribe(icons => {
       this.allIcons = (icons as CustomIconRecord[])
         .filter(icon => icon && icon.id !== undefined && icon.id !== null)
         .sort((left, right) => Number(left.id) - Number(right.id))

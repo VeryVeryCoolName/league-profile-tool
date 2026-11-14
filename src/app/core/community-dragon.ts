@@ -17,3 +17,10 @@ export function communityDragonAssetUrl(path: unknown, branch = COMMUNITY_DRAGON
     .toLowerCase();
   return communityDragonUrl(branch, normalizedPath);
 }
+
+export function communityDragonChampionCdnUrl(championAlias: string, assetPath: string): string {
+  const alias = encodeURIComponent(String(championAlias || '').trim());
+  return alias && assetPath
+    ? `https://cdn.communitydragon.org/latest/champion/${alias}/${assetPath}`
+    : '';
+}

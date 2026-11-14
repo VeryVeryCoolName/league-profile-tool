@@ -88,4 +88,10 @@ export class IdentityPreviewComponent implements OnDestroy {
   public get showBackgroundVideo(): boolean {
     return !!(this.state && this.state.backgroundVideoUrl && !this.videoFailed);
   }
+
+  public startVideoPlayback(event: Event): void {
+    const video = event.target as HTMLVideoElement;
+    if (!video.paused) return;
+    void video.play().catch(() => undefined);
+  }
 }

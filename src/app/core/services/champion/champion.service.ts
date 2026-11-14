@@ -1,7 +1,8 @@
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import {catchError, forkJoin, map, Observable, of, shareReplay, switchMap, tap, throwError} from 'rxjs';
-import {CLASSIC_DATA_BRANCHES, isClassicChampionKey, isClassicSkinId} from '../../classic';
+import {timeout} from 'rxjs/operators';
+import {CLASSIC_DATA_BRANCHES, isClassicChampionKey} from '../../classic';
 import {CN_EXCLUSIVE_SUMMONER_ICONS, CN_ICON_BRANCH, isCnExclusiveIconId} from '../../cn-icons';
 import {COMMUNITY_DRAGON_BRANCHES, COMMUNITY_DRAGON_LIVE_BRANCH, communityDragonUrl} from '../../community-dragon';
 
@@ -30,10 +31,12 @@ export class ChampionService {
   private readonly skinRequests = new Map<string, Observable<any>>();
   private readonly summonerIconsRequests = new Map<string, Observable<any[]>>();
   private allSummonerIconsRequest: Observable<any[]> | null = null;
+  private readonly profileIconRequests = new Map<string, Observable<any[]>>();
+  private profileIconCatalogRequest: Observable<any[]> | null = null;
+  private readonly communityDragonChampionRequests = new Map<number, Observable<any>>();
   private skinCatalogRequest: Observable<Record<string, any>> | null = null;
   private classicChampionDataRequest: Observable<ClassicChampionData> | null = null;
   private readonly classicChampionDetailRequests = new Map<number, Observable<ClassicChampionDetail>>();
-  private classicRenderableSkinIdsRequest: Observable<Set<number>> | null = null;
 
   constructor(private http: HttpClient) { }
 
@@ -43,6 +46,7 @@ export class ChampionService {
         version,
         this.http
           .get<ChampionManifest>(`https://ddragon.leagueoflegends.com/cdn/${version}/data/en_US/champion.json`)
+          .pipe(timeout(8000))
           .pipe(shareReplay({bufferSize: 1, refCount: false}))
       );
     }
@@ -56,6 +60,7 @@ export class ChampionService {
         key,
         this.http
           .get<any>(`https://ddragon.leagueoflegends.com/cdn/${version}/data/en_US/champion/${alt}.json`)
+          .pipe(timeout(8000))
           .pipe(shareReplay({bufferSize: 1, refCount: false}))
       );
     }
@@ -66,9 +71,76 @@ export class ChampionService {
     if (!this.skinCatalogRequest) {
       this.skinCatalogRequest = this.http
         .get<Record<string, any>>(communityDragonUrl('latest', 'v1/skins.json'))
+        .pipe(timeout(5000))
         .pipe(shareReplay({bufferSize: 1, refCount: false}));
     }
     return this.skinCatalogRequest;
+  }
+
+  getCommunityDragonChampion(championId: number): Observable<any> {
+    if (!this.communityDragonChampionRequests.has(championId)) {
+      this.communityDragonChampionRequests.set(championId, this.http
+        .get<any>(communityDragonUrl('latest', `v1/champions/${championId}.json`))
+        .pipe(
+          timeout(12000),
+          catchError(error => {
+            this.communityDragonChampionRequests.delete(championId);
+            return throwError(() => error);
+          }),
+          shareReplay({bufferSize: 1, refCount: false})
+        ));
+    }
+    return this.communityDragonChampionRequests.get(championId);
+  }
+
+  getProfileIcons(version: string): Observable<any[]> {
+    if (!this.profileIconRequests.has(version)) {
+      this.profileIconRequests.set(version, this.http
+        .get<{data?: Record<string, any>}>(`https://ddragon.leagueoflegends.com/cdn/${version}/data/en_US/profileicon.json`)
+        .pipe(
+          timeout(8000),
+          map(payload => {
+            const icons = Object.values(payload && payload.data || {}).map(icon => ({
+              id: Number(icon.id),
+              title: String(icon.title || icon.name || `Icon ${icon.id}`),
+              branch: 'ddragon',
+              cnExclusive: isCnExclusiveIconId(Number(icon.id))
+            })).filter(icon => Number.isFinite(icon.id));
+            const seen = new Set(icons.map(icon => icon.id));
+            CN_EXCLUSIVE_SUMMONER_ICONS.forEach(icon => {
+              if (!seen.has(icon.id)) icons.push({...icon, branch: 'cn', cnExclusive: true});
+            });
+            return icons;
+          }),
+          catchError(() => this.getAllSummonerIcons()),
+          shareReplay({bufferSize: 1, refCount: false})
+        ));
+    }
+    return this.profileIconRequests.get(version);
+  }
+
+  getProfileIconCatalog(): Observable<any[]> {
+    if (!this.profileIconCatalogRequest) {
+      this.profileIconCatalogRequest = this.http
+        .get<any>(communityDragonUrl(COMMUNITY_DRAGON_LIVE_BRANCH, 'v1/profile-icons.json'))
+        .pipe(
+          timeout(8000),
+          map(payload => {
+            const records = payload && (payload.data || payload.profileIcons) || payload || {};
+            if (Array.isArray(records)) return records;
+            return Object.entries(records).map(([id, icon]) => ({
+              ...(icon && typeof icon === 'object' ? icon : {title: icon}),
+              id: icon && typeof icon === 'object' ? (icon as any).id || (icon as any).profileIconId || id : id
+            }));
+          }),
+          catchError(error => {
+            this.profileIconCatalogRequest = null;
+            return throwError(() => error);
+          }),
+          shareReplay({bufferSize: 1, refCount: false})
+        );
+    }
+    return this.profileIconCatalogRequest;
   }
 
   getClassicChampionData(): Observable<ClassicChampionData> {
@@ -90,6 +162,7 @@ export class ChampionService {
         this.getClassicChampionData().pipe(
           switchMap(data => this.http
             .get<any>(communityDragonUrl(data.branch, `v1/champions/${championId}.json`))
+            .pipe(timeout(8000))
             .pipe(map(champion => ({branch: data.branch, champion})))),
           catchError(error => {
             this.classicChampionDetailRequests.delete(championId);
@@ -102,37 +175,13 @@ export class ChampionService {
     return this.classicChampionDetailRequests.get(championId);
   }
 
-  getClassicRenderableSkinIds(): Observable<Set<number>> {
-    if (!this.classicRenderableSkinIdsRequest) {
-      this.classicRenderableSkinIdsRequest = this.getClassicChampionData().pipe(
-        switchMap(data => this.http
-          .get<Record<string, any>>(communityDragonUrl(data.branch, 'v1/skins.json'))
-          .pipe(
-            map(catalog => {
-              const ids = new Set<number>();
-              Object.values(catalog || {}).forEach(skin => {
-                const id = Number(skin && skin.id);
-                if (Number.isFinite(id) && isClassicSkinId(id)) ids.add(id);
-              });
-              return ids;
-            }),
-            catchError(() => of(new Set<number>()))
-          )),
-        tap(ids => {
-          if (!ids.size) this.classicRenderableSkinIdsRequest = null;
-        }),
-        shareReplay({bufferSize: 1, refCount: false})
-      );
-    }
-    return this.classicRenderableSkinIdsRequest;
-  }
-
   getSummonerIcons(branch: string = COMMUNITY_DRAGON_LIVE_BRANCH): Observable<any[]> {
     if (!this.summonerIconsRequests.has(branch)) {
       this.summonerIconsRequests.set(
         branch,
         this.http
           .get<any[]>(communityDragonUrl(branch, 'v1/summoner-icons.json'))
+          .pipe(timeout(5000))
           .pipe(shareReplay({bufferSize: 1, refCount: false}))
       );
     }
@@ -174,6 +223,7 @@ export class ChampionService {
     if (branchIndex >= CLASSIC_DATA_BRANCHES.length) return of({branch, champions: []});
 
     return this.http.get<any[]>(communityDragonUrl(branch, 'v1/champion-summary.json')).pipe(
+      timeout(8000),
       map(summary => ({
         branch,
         champions: (summary || []).filter(champion => isClassicChampionKey(Number(champion && champion.id)))

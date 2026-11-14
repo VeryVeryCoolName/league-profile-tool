@@ -1,9 +1,6 @@
 @if (connected$ | async) {
   <div class="connection-status connected" role="status" aria-live="polite">
     <span class="connection-label">League Client connected</span>
-    @if (activeInstall) {
-      <span class="install-name" [title]="activePath">{{activeInstall.label}}</span>
-    }
     <ng-container *ngTemplateOutlet="installPicker"></ng-container>
   </div>
 } @else {

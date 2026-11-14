@@ -8,7 +8,11 @@ import {LcuEventsService, LcuJsonApiEvent} from '../lcu-events/lcu-events.servic
 import {isClassicChampionKey, isClassicRankedQueue} from '../../classic';
 import {bonusBackdropImageUrl, bonusBackdropVideoUrl, bonusBackgroundForIconId} from '../../bonus-backgrounds';
 import {profileIconImageUrl} from '../../cn-icons';
-import {COMMUNITY_DRAGON_LIVE_BRANCH, communityDragonAssetUrl} from '../../community-dragon';
+import {COMMUNITY_DRAGON_LIVE_BRANCH, communityDragonAssetUrl, communityDragonChampionCdnUrl} from '../../community-dragon';
+
+const PROFILE_ICON_NAME_FALLBACKS: Record<number, string> = {
+  7130: 'Endless Joy Icon'
+};
 
 export interface IdentityPreviewState {
   loaded: boolean;
@@ -265,9 +269,13 @@ export class IdentityPreviewService implements OnDestroy {
       profileIconUrl: this.profileIconUrl(profileIconId),
       updatedAt: new Date().toLocaleTimeString()
     });
+    void this.ensureVersion().then(() => {
+      if (this.stateSubject.value.profileIconId !== profileIconId) return;
+      this.patchState({profileIconUrl: this.profileIconUrl(profileIconId)});
+    }).catch(error => console.warn('[Preview] profile icon URL unavailable', error));
     this.resolveProfileIconName(profileIconId).then(profileIconName => {
       if (this.stateSubject.value.profileIconId !== profileIconId) return;
-      this.patchState({profileIconName, profileIconUrl: this.profileIconUrl(profileIconId)});
+      this.patchState({profileIconName});
     });
     this.resolveEffectiveBackground(backgroundSkinId, profileIconId).then(background => {
       const current = this.stateSubject.value;
@@ -289,6 +297,7 @@ export class IdentityPreviewService implements OnDestroy {
       backgroundLabel: backgroundSkinId ? `Skin ${backgroundSkinId}` : '',
       updatedAt: new Date().toLocaleTimeString()
     });
+    void this.applyStaticBackgroundFallback(backgroundSkinId, this.stateSubject.value.profileIconId);
     this.resolveEffectiveBackground(backgroundSkinId, this.stateSubject.value.profileIconId).then(background => {
       if (this.stateSubject.value.backgroundSkinId !== backgroundSkinId) return;
       this.patchState({
@@ -304,25 +313,55 @@ export class IdentityPreviewService implements OnDestroy {
     this.patchState({...this.defaultState});
   }
 
-  private async resolvePreviewDetails(profileIconId: number | null, backgroundSkinId: number | null): Promise<void> {
-    try {
-      const [profileIconName, background] = await Promise.all([
-        this.resolveProfileIconName(profileIconId),
-        this.resolveEffectiveBackground(backgroundSkinId, profileIconId)
-      ]);
+  private resolvePreviewDetails(profileIconId: number | null, backgroundSkinId: number | null): void {
+    void this.ensureVersion().then(() => {
+      if (this.stateSubject.value.profileIconId !== profileIconId) return;
+      this.patchState({profileIconUrl: this.profileIconUrl(profileIconId)});
+    }).catch(error => console.warn('[Preview] profile icon URL unavailable', error));
 
+    void this.resolveProfileIconName(profileIconId).then(profileIconName => {
+      const current = this.stateSubject.value;
+      if (current.profileIconId !== profileIconId) return;
+      this.patchState({profileIconName});
+    });
+
+    void this.applyStaticBackgroundFallback(backgroundSkinId, profileIconId);
+    void this.resolveEffectiveBackground(backgroundSkinId, profileIconId).then(background => {
       const current = this.stateSubject.value;
       if (current.profileIconId !== profileIconId || current.backgroundSkinId !== backgroundSkinId) return;
-
       this.patchState({
-        profileIconName,
-        profileIconUrl: this.profileIconUrl(profileIconId),
         backgroundImageUrl: background.url,
         backgroundVideoUrl: background.videoUrl,
         backgroundLabel: background.label
       });
+    });
+  }
+
+  private async applyStaticBackgroundFallback(backgroundSkinId: number | null, profileIconId: number | null): Promise<void> {
+    if (!backgroundSkinId || isClassicChampionKey(Math.floor(backgroundSkinId / 1000))) return;
+    if (bonusBackgroundForIconId(profileIconId || 0)) return;
+    try {
+      await this.ensureChampionMap();
+      const championId = this.championIdByKey[Math.floor(backgroundSkinId / 1000)];
+      if (!championId) return;
+      const current = this.stateSubject.value;
+      if (current.backgroundSkinId !== backgroundSkinId || current.profileIconId !== profileIconId) return;
+      if (current.backgroundImageUrl || current.backgroundVideoUrl) return;
+      const skinNumber = backgroundSkinId % 1000;
+      const championName = this.championNameByKey[Math.floor(backgroundSkinId / 1000)] || championId;
+      const fallbackLabel = `${championName} skin ${skinNumber} (${backgroundSkinId})`;
+      this.patchState({
+        backgroundImageUrl: `https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${championId}_${skinNumber}.jpg`,
+        backgroundVideoUrl: this.knownAnimatedSkinVideoUrl(backgroundSkinId),
+        backgroundLabel: fallbackLabel
+      });
+      void this.resolveDataDragonSkinName(championId, skinNumber).then(skinName => {
+        const latest = this.stateSubject.value;
+        if (!skinName || latest.backgroundSkinId !== backgroundSkinId || latest.profileIconId !== profileIconId || latest.backgroundLabel !== fallbackLabel) return;
+        this.patchState({backgroundLabel: `${skinName} (${backgroundSkinId})`});
+      });
     } catch (error) {
-      console.warn('[Preview] metadata unavailable', error);
+      console.warn('[Preview] static background fallback unavailable', error);
     }
   }
 
@@ -430,15 +469,17 @@ export class IdentityPreviewService implements OnDestroy {
       const championId = this.championIdByKey[championKey];
       if (!championId) return {url: '', videoUrl: '', label: `Skin ${backgroundSkinId}`};
       const championName = this.championNameByKey[championKey] || championId;
-      const catalogSkin = await this.resolveCatalogSkin(backgroundSkinId);
-      const skinName = this.catalogSkinName(catalogSkin, championName);
-      const catalogUrl = communityDragonAssetUrl(catalogSkin && (catalogSkin.splashPath || catalogSkin.loadScreenPath));
+      const [catalogSkin, dataDragonSkinName] = await Promise.all([
+        this.resolveCatalogSkin(backgroundSkinId, championKey),
+        this.resolveDataDragonSkinName(championId, skinNumber)
+      ]);
+      const skinName = this.catalogSkinName(catalogSkin, championName) || dataDragonSkinName;
       const catalogVideoUrl = communityDragonAssetUrl(catalogSkin && catalogSkin.splashVideoPath);
 
       return {
-        url: catalogUrl || `https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${championId}_${skinNumber}.jpg`,
-        videoUrl: catalogVideoUrl,
-        label: skinName || `${championName} skin ${skinNumber}`
+        url: `https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${championId}_${skinNumber}.jpg`,
+        videoUrl: this.knownAnimatedSkinVideoUrl(backgroundSkinId) || catalogVideoUrl,
+        label: `${skinName || `${championName} skin ${skinNumber}`} (${backgroundSkinId})`
       };
     } catch (error) {
       console.warn('[Preview] background metadata unavailable', error);
@@ -453,12 +494,12 @@ export class IdentityPreviewService implements OnDestroy {
       const branch = this.stringFrom(detail && detail.branch, 'latest');
       const championName = `Classic ${this.stringFrom(champion && champion.name, String(championKey))}`;
       const skin = ((champion && champion.skins) || []).find(item => Number(item && item.id) === backgroundSkinId) || null;
-      const skinName = this.catalogSkinName(skin, championName);
+      const skinName = this.catalogSkinName(skin, championName) || `Skin ${backgroundSkinId}`;
 
       return {
-        url: communityDragonAssetUrl(skin && (skin.splashPath || skin.loadScreenPath), branch),
+        url: communityDragonChampionCdnUrl(this.stringFrom(champion && champion.alias, String(championKey)), `splash-art/centered/skin/${backgroundSkinId % 1000}`),
         videoUrl: communityDragonAssetUrl(skin && skin.splashVideoPath, branch),
-        label: skinName || `Skin ${backgroundSkinId}`
+        label: `${skinName} (${backgroundSkinId})`
       };
     } catch (error) {
       console.warn('[Preview] classic background metadata unavailable', error);
@@ -466,13 +507,22 @@ export class IdentityPreviewService implements OnDestroy {
     }
   }
 
-  private async resolveCatalogSkin(backgroundSkinId: number): Promise<Record<string, any> | null> {
+  private async resolveCatalogSkin(backgroundSkinId: number, championKey: number): Promise<Record<string, any> | null> {
     try {
-      const skinCatalog = await firstValueFrom(this.championService.getSkinCatalog());
-      const skin = skinCatalog && skinCatalog[String(backgroundSkinId)];
+      const catalog = await firstValueFrom(this.championService.getSkinCatalog());
+      const skin = catalog && catalog[String(backgroundSkinId)];
+      if (skin) return skin;
+    } catch (error) {
+      console.warn('[Preview] skin catalog unavailable', error);
+    }
+
+    try {
+      const champion = await firstValueFrom(this.championService.getCommunityDragonChampion(championKey));
+      const skins = champion && Array.isArray(champion.skins) ? champion.skins : [];
+      const skin = skins.find(item => Number(item && item.id) === backgroundSkinId);
       if (skin) return skin;
 
-      for (const catalogSkin of Object.values(skinCatalog || {})) {
+      for (const catalogSkin of skins) {
         const tiers = catalogSkin && catalogSkin.questSkinInfo && Array.isArray(catalogSkin.questSkinInfo.tiers)
           ? catalogSkin.questSkinInfo.tiers
           : [];
@@ -485,6 +535,28 @@ export class IdentityPreviewService implements OnDestroy {
       console.warn('[Preview] background skin metadata unavailable', error);
       return null;
     }
+  }
+
+  private async resolveDataDragonSkinName(championId: string, skinNumber: number): Promise<string> {
+    try {
+      await this.ensureVersion();
+      if (!this.dataDragonVersion) return '';
+      const payload: any = await firstValueFrom(this.championService.getSkins(this.dataDragonVersion, championId));
+      const skins = payload && payload.data && payload.data[championId] && payload.data[championId].skins;
+      const skin = Array.isArray(skins) ? skins.find((item: any) => Number(item && item.num) === skinNumber) : null;
+      const name = this.stringFrom(skin && skin.name, '');
+      return name === 'default' ? `${this.championNameByKey[Number(payload.data[championId].key)] || championId} Default` : name;
+    } catch (error) {
+      return '';
+    }
+  }
+
+  private knownAnimatedSkinVideoUrl(backgroundSkinId: number): string {
+    if (backgroundSkinId !== 103086) return '';
+    return communityDragonAssetUrl(
+      '/lol-game-data/assets/ASSETS/Characters/Ahri/Skins/Skin86/AnimatedSplash/Ahri_Skin86_centered.SKINS_Ahri_HoL.webm',
+      '14.12'
+    );
   }
 
   private catalogSkinName(skin: Record<string, any> | null, championName: string): string {
@@ -516,9 +588,35 @@ export class IdentityPreviewService implements OnDestroy {
 
   private async resolveProfileIconName(profileIconId: number | null): Promise<string> {
     if (profileIconId === undefined || profileIconId === null || isNaN(profileIconId)) return '';
+    if (PROFILE_ICON_NAME_FALLBACKS[profileIconId]) return PROFILE_ICON_NAME_FALLBACKS[profileIconId];
     try {
       await this.ensureProfileIconMap();
       const entry = this.profileIconsById[profileIconId];
+      if (entry && entry.name && !this.isGenericProfileIconName(entry.name)) return entry.name;
+      try {
+        const catalog = await firstValueFrom(this.championService.getProfileIconCatalog());
+        const catalogIcon = (catalog || []).find(icon => Number(icon && (icon.id ?? icon.profileIconId ?? icon.iconId)) === profileIconId);
+        const catalogName = this.stringFrom(catalogIcon && (catalogIcon.title || catalogIcon.name || catalogIcon.displayName || catalogIcon.iconName), '');
+        if (catalogName && !this.isGenericProfileIconName(catalogName)) {
+          this.profileIconsById[profileIconId] = {
+            name: catalogName,
+            branch: COMMUNITY_DRAGON_LIVE_BRANCH
+          };
+          return catalogName;
+        }
+      } catch (error) {
+        console.warn('[Preview] profile icon catalog unavailable', error);
+      }
+      const icons = await firstValueFrom(this.championService.getSummonerIcons());
+      const communityIcon = (icons || []).find(icon => Number(icon && icon.id) === profileIconId);
+      const communityName = this.stringFrom(communityIcon && communityIcon.title, this.stringFrom(communityIcon && communityIcon.name, ''));
+      if (communityName && !this.isGenericProfileIconName(communityName)) {
+        this.profileIconsById[profileIconId] = {
+          name: communityName,
+          branch: this.stringFrom(communityIcon && communityIcon.branch, COMMUNITY_DRAGON_LIVE_BRANCH)
+        };
+        return communityName;
+      }
       return (entry && entry.name) || 'Icon';
     } catch (error) {
       console.warn('[Preview] profile icon metadata unavailable', error);
@@ -526,11 +624,17 @@ export class IdentityPreviewService implements OnDestroy {
     }
   }
 
+  private isGenericProfileIconName(name: string): boolean {
+    return /^(?:icon(?:\s+\d+)?|summoner icon|profile icon)(?:\s+\d+)?$/i.test(String(name || '').trim());
+  }
+
   private async ensureProfileIconMap(): Promise<void> {
     if (Object.keys(this.profileIconsById).length > 0) return;
 
     await this.ensureVersion();
-    const icons: any = await firstValueFrom(this.championService.getAllSummonerIcons());
+    const icons: any = this.dataDragonVersion
+      ? await firstValueFrom(this.championService.getProfileIcons(this.dataDragonVersion))
+      : [];
     const nextMap: Record<number, {name: string; branch: string}> = {};
     (icons || []).forEach(icon => {
       const id = Number(icon && icon.id);
@@ -538,7 +642,7 @@ export class IdentityPreviewService implements OnDestroy {
       if (!isNaN(id)) {
         nextMap[id] = {
           name: name || 'Icon',
-          branch: this.stringFrom(icon && icon.branch, COMMUNITY_DRAGON_LIVE_BRANCH)
+          branch: this.stringFrom(icon && icon.branch, 'ddragon')
         };
       }
     });

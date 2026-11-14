@@ -55,6 +55,7 @@ export function cnIconImageUrl(iconId: number, dataDragonVersion: string): strin
 }
 
 export function profileIconImageUrl(iconId: number, branch: string, dataDragonVersion = ''): string {
-  if (branch === CN_ICON_BRANCH || isCnExclusiveIconId(iconId)) return cnIconImageUrl(iconId, dataDragonVersion);
+  if (dataDragonVersion) return cnIconImageUrl(iconId, dataDragonVersion);
+  if (branch === CN_ICON_BRANCH || isCnExclusiveIconId(iconId)) return cnIconAssetUrl(iconId);
   return communityDragonUrl(branch, `v1/profile-icons/${iconId}.jpg`);
 }

@@ -8,8 +8,8 @@ import {IdentityPreviewService} from "../core/services/identity-preview/identity
 import {ProfileIconService} from "../core/services/profile-icon/profile-icon.service";
 import {isClassicChampionKey} from "../core/classic";
 import {BONUS_BACKGROUNDS, BonusBackground, bonusBackgroundImageUrl} from "../core/bonus-backgrounds";
-import {communityDragonAssetUrl} from "../core/community-dragon";
-import {forkJoin, Subscription} from 'rxjs';
+import {communityDragonAssetUrl, communityDragonChampionCdnUrl} from "../core/community-dragon";
+import {Subscription} from 'rxjs';
 
 @Component({
     selector: 'app-background',
@@ -135,25 +135,7 @@ export class BackgroundComponent implements OnInit, OnDestroy {
       this.loadClassicSkins(alt, championKey, requestId);
       return;
     }
-    try {
-      this.championData.getSkinCatalog().subscribe(skinCatalog => {
-        if (requestId !== this.skinRequestId) return;
-        const skinImages = this.buildCatalogSkinImages(alt, skinCatalog);
-        this.skinsTotal = skinImages.length;
-        this.preloadImages(skinImages, requestId).then(loadedSkins => {
-          if (requestId !== this.skinRequestId) return;
-          BackgroundComponent.cachedSkins[alt] = loadedSkins;
-          this.skinsImages = loadedSkins;
-          this.skinsLoading = false;
-        });
-      }, error => {
-        console.warn('[Assets] failed to load clean skin catalog, falling back to Data Dragon', {champion: alt, error});
-        this.loadDataDragonSkins(alt, requestId);
-      });
-    } catch (error) {
-      console.warn('[Assets] failed to start clean skin catalog request, falling back to Data Dragon', {champion: alt, error});
-      this.loadDataDragonSkins(alt, requestId);
-    }
+    this.loadDataDragonSkins(alt, requestId);
   }
 
   ngOnDestroy(): void {
@@ -184,23 +166,17 @@ export class BackgroundComponent implements OnInit, OnDestroy {
   }
 
   private loadClassicChampions(): void {
-    forkJoin({
-      data: this.championData.getClassicChampionData(),
-      renderable: this.championData.getClassicRenderableSkinIds()
-    }).subscribe(({data, renderable}) => {
+    this.championData.getClassicChampionData().subscribe(data => {
       if (!data.champions.length) return;
-
-      const renderableChampionKeys = new Set<number>();
-      renderable.forEach(id => renderableChampionKeys.add(Math.floor(id / 1000)));
 
       const championKeys = {...this.championKeys};
       const championImages = this.championImages.filter(image => this.championRoster(image) !== 'classic');
       for (const champion of data.champions) {
-        if (!renderableChampionKeys.has(Number(champion.id))) continue;
         const alias = String(champion.alias || `Classic${champion.id}`);
         championKeys[alias] = Number(champion.id);
         championImages.push({
-          src: communityDragonAssetUrl(champion.squarePortraitPath, data.branch),
+          src: communityDragonChampionCdnUrl(alias, 'square'),
+          fallbackSrc: communityDragonAssetUrl(champion.squarePortraitPath, data.branch),
           alt: alias,
           name: `Classic ${this.displayChampionName(champion, alias)}`,
           roster: 'classic',
@@ -223,17 +199,13 @@ export class BackgroundComponent implements OnInit, OnDestroy {
   }
 
   private loadClassicSkins(alt: string, championKey: number, requestId: number): void {
-    forkJoin({
-      detail: this.championData.getClassicChampionDetail(championKey),
-      renderable: this.championData.getClassicRenderableSkinIds()
-    }).subscribe(({detail, renderable}) => {
+    this.championData.getClassicChampionDetail(championKey).subscribe(detail => {
       if (requestId !== this.skinRequestId) return;
       const championName = this.championDisplayName(alt);
       const skinImages = [];
       const seen = {};
       for (const skin of (detail && detail.champion && detail.champion.skins) || []) {
-        if (!renderable.has(Number(skin && skin.id))) continue;
-        const entry = this.classicSkinEntry(skin, championKey, championName, detail.branch);
+        const entry = this.classicSkinEntry(skin, championKey, championName, alt);
         if (!entry) continue;
         const id = String(entry.alt || '');
         if (!id || seen[id]) continue;
@@ -260,13 +232,13 @@ export class BackgroundComponent implements OnInit, OnDestroy {
     });
   }
 
-  private classicSkinEntry(skin: any, championKey: number, championName: string, branch: string): Record<string, unknown> | null {
+  private classicSkinEntry(skin: any, championKey: number, championName: string, championAlias: string): Record<string, unknown> | null {
     const skinId = Number(skin && skin.id);
     if (!Number.isFinite(skinId)) return null;
     if (Math.floor(skinId / 1000) !== championKey) return null;
 
     const skinNum = skinId - championKey * 1000;
-    const src = communityDragonAssetUrl(skin.loadScreenPath || skin.splashPath, branch);
+    const src = communityDragonChampionCdnUrl(championAlias, `splash-art/centered/skin/${skinNum}`);
     if (!src) return null;
 
     const rawName = String(skin.name || '').trim();
@@ -276,6 +248,7 @@ export class BackgroundComponent implements OnInit, OnDestroy {
 
     return {
       src,
+      fallbackSrc: communityDragonAssetUrl(skin.loadScreenPath || skin.splashPath),
       alt: String(skinId),
       num: skinNum,
       name,
@@ -331,9 +304,16 @@ export class BackgroundComponent implements OnInit, OnDestroy {
   }
 
   public onImageError(event: Event, image: Record<string, unknown>): void {
+    const target = event.target as HTMLImageElement;
+    const fallbackSrc = String(image.fallbackSrc || '');
+    if (!image.fallbackTried && fallbackSrc && fallbackSrc !== image.src) {
+      image.fallbackTried = true;
+      image.src = fallbackSrc;
+      target.src = fallbackSrc;
+      return;
+    }
     image.broken = true;
     console.warn('[Assets] failed image load', image);
-    const target = event.target as HTMLImageElement;
     target.style.display = 'none';
   }
 
@@ -472,80 +452,6 @@ export class BackgroundComponent implements OnInit, OnDestroy {
     });
   }
 
-  private buildCatalogSkinImages(alt: string, skinsById: Record<string, any>): Array<Record<string, unknown>> {
-    const skinImages = [];
-    const championKey = this.championKeys[alt];
-    const championName = this.championDisplayName(alt);
-
-    for (const skin of Object.values(skinsById || {})) {
-      this.catalogSkinEntries(skin, championKey, championName, alt).forEach(entry => skinImages.push(entry));
-    }
-
-    return skinImages.sort((left, right) => {
-      if (left.num === 0) return -1;
-      if (right.num === 0) return 1;
-      return (left.num as number) - (right.num as number);
-    }).map((image, index) => {
-      return {...image, order: index};
-    });
-  }
-
-  private catalogSkinEntries(skin: any, championKey: number, championName: string, alt: string): Array<Record<string, unknown>> {
-    if (!this.isCatalogChampionSkin(skin, championKey)) return [];
-
-    const baseEntry = this.catalogSkinEntry(skin, championKey, championName, alt);
-    const tierEntries = this.catalogSkinTierEntries(skin, championKey, championName, alt);
-    const entries = [baseEntry, ...tierEntries].filter(Boolean);
-    const seen = {};
-    return entries.filter(entry => {
-      const id = String(entry.alt || '');
-      if (!id || seen[id]) return false;
-      seen[id] = true;
-      return true;
-    });
-  }
-
-  private catalogSkinTierEntries(skin: any, championKey: number, championName: string, alt: string): Array<Record<string, unknown>> {
-    const tiers = skin && skin.questSkinInfo && Array.isArray(skin.questSkinInfo.tiers)
-      ? skin.questSkinInfo.tiers
-      : [];
-    return tiers
-      .map(tier => this.catalogSkinEntry(tier, championKey, championName, alt))
-      .filter(Boolean);
-  }
-
-  private catalogSkinEntry(skin: any, championKey: number, championName: string, alt: string): Record<string, unknown> | null {
-    const skinId = Number(skin && skin.id);
-    if (!Number.isFinite(skinId)) return null;
-    if (Math.floor(skinId / 1000) !== championKey) return null;
-
-    const skinNum = skinId - championKey * 1000;
-    if (!Number.isInteger(skinNum) || skinNum < 0) return null;
-
-    const rawName = String(skin.name || '').trim();
-    const name = skin.isBase || rawName === championName
-      ? `${championName} Default`
-      : this.displaySkinName(rawName, championName);
-    const src = communityDragonAssetUrl(skin.loadScreenPath || skin.splashPath) ||
-      `https://ddragon.leagueoflegends.com/cdn/img/champion/loading/${alt}_${skinNum}.jpg`;
-
-    return {
-      src,
-      alt: String(skinId),
-      num: skinNum,
-      name,
-      order: 0,
-      loaded: false,
-      broken: false
-    };
-  }
-
-  private isCatalogChampionSkin(skin: any, championKey: number): boolean {
-    const skinId = Number(skin && skin.id);
-    if (!Number.isFinite(skinId) || Math.floor(skinId / 1000) !== championKey) return false;
-    return !skin.skinClassification || skin.skinClassification === 'kChampion';
-  }
-
   private isUsableSkin(alt: string, skin: Record<string, unknown>): boolean {
     if (!skin || typeof skin !== 'object') return false;
     if (typeof skin.num !== 'number' || skin.num < 0) return false;
@@ -620,21 +526,32 @@ export class BackgroundComponent implements OnInit, OnDestroy {
     return new Promise(resolve => {
       const preloader = new Image();
       let settled = false;
-      const done = (loaded: boolean) => {
+      let fallbackTried = false;
+      let timer: number;
+      const finish = (loaded: boolean) => {
         if (settled) return;
         settled = true;
+        window.clearTimeout(timer);
         resolve(loaded ? {...image, loaded: true, broken: false} : null);
       };
-      const timeout = window.setTimeout(() => done(false), 5000);
-      preloader.onload = () => {
-        window.clearTimeout(timeout);
-        done(true);
+      const tryFallbackOrFinish = () => {
+        const fallbackSrc = String(image.fallbackSrc || '');
+        if (!fallbackTried && fallbackSrc && fallbackSrc !== image.src) {
+          fallbackTried = true;
+          image.src = fallbackSrc;
+          load(fallbackSrc);
+          return;
+        }
+        finish(false);
       };
-      preloader.onerror = () => {
-        window.clearTimeout(timeout);
-        done(false);
+      const load = (src: string) => {
+        window.clearTimeout(timer);
+        timer = window.setTimeout(tryFallbackOrFinish, 5000);
+        preloader.onload = () => finish(true);
+        preloader.onerror = tryFallbackOrFinish;
+        preloader.src = src;
       };
-      preloader.src = image.src as string;
+      load(String(image.src || ''));
     });
   }
 

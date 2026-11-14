@@ -31,13 +31,13 @@
 .install-name {
   flex: 0 1 auto;
   overflow: hidden;
-  padding: 0.1rem 0.45rem;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.06);
+  padding: 0;
+  border: 0;
+  background: none;
   font-size: 0.72rem;
   font-weight: 600;
-  letter-spacing: 0.02em;
+  letter-spacing: 0;
+  opacity: 0.82;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -103,10 +103,10 @@
 }
 
 .connection-status.connected {
-  color: #d9ffea;
+  color: #dcebe2;
   background:
-    linear-gradient(90deg, rgba(94, 227, 154, 0.15), transparent 32rem),
-    #123321;
+    linear-gradient(90deg, rgba(94, 227, 154, 0.07), transparent 32rem),
+    #141c20;
 }
 
 .connection-status.connected::before {

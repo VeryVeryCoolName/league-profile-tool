@@ -1,6 +1,6 @@
 {
   "name": "league-profile-tool",
-  "version": "3.7.0",
+  "version": "3.7.1",
   "description": "Tool that interacts with the Riot LCU",
   "homepage": "https://github.com/VeryVeryCoolName/league-profile-tool",
   "author": "VeryVeryCoolName",
@@ -93,9 +93,9 @@
     "@angular-eslint/eslint-plugin-template": "22.2.0",
     "@angular-eslint/template-parser": "22.2.0",
     "@angular/animations": "22.1.4",
-    "@angular/build": "22.1.6",
+    "@angular/build": "22.2.7",
     "@angular/cdk": "22.1.4",
-    "@angular/cli": "22.1.6",
+    "@angular/cli": "22.2.7",
     "@angular/common": "22.1.4",
     "@angular/compiler": "22.1.4",
     "@angular/compiler-cli": "22.1.4",
@@ -108,12 +108,12 @@
     "@eslint/js": "10.0.1",
     "@types/jasmine": "6.0.0",
     "@types/node": "26.4.1",
-    "@typescript-eslint/eslint-plugin": "8.69.0",
-    "@typescript-eslint/parser": "8.69.0",
+    "@typescript-eslint/eslint-plugin": "8.72.2",
+    "@typescript-eslint/parser": "8.72.2",
     "cross-env": "10.1.0",
-    "electron": "43.2.0",
-    "electron-builder": "26.15.3",
-    "eslint": "10.9.1",
+    "electron": "43.8.7",
+    "electron-builder": "26.18.0",
+    "eslint": "10.15.0",
     "jasmine-core": "6.3.0",
     "karma": "6.4.4",
     "karma-coverage": "2.2.1",
@@ -137,7 +137,16 @@
     "@babel/core": "8.0.1",
     "@hono/node-server": "2.1.1",
     "esbuild": "0.28.2",
-    "piscina": "5.2.0"
+    "piscina": "5.3.2",
+    "app-builder-lib": {
+      "minimatch": "11.0.8"
+    },
+    "@electron/universal": {
+      "minimatch": "11.0.8"
+    },
+    "@typescript-eslint/typescript-estree": {
+      "minimatch": "11.0.8"
+    }
   },
   "allowScripts": {
     "electron@43.2.0": true,

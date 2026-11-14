@@ -1,11 +1,8 @@
 import {Component, OnInit, ChangeDetectionStrategy} from '@angular/core';
 import {Sort} from '@angular/material/sort';
-import {firstValueFrom} from 'rxjs';
 import {LCUConnectionService} from "../core/services/lcuconnection/lcuconnection.service";
 import {VersionService} from "../core/services/version/version.service";
-import {ChampionService} from "../core/services/champion/champion.service";
 import {isClassicChampionKey} from "../core/classic";
-import {communityDragonAssetUrl} from "../core/community-dragon";
 
 
 @Component({
@@ -32,19 +29,20 @@ export class ChampionPurchaseDateComponent implements OnInit {
   public currentVersion = '';
   private championData = [];
   private championAliasOverrides: Record<string, string> = {
-    FiddleSticks: 'Fiddlesticks'
+    FiddleSticks: 'Fiddlesticks',
+    Wukong: 'MonkeyKing'
   };
 
-  constructor(private lcuConnectionService: LCUConnectionService, private version: VersionService, private championService: ChampionService) {
+  constructor(private lcuConnectionService: LCUConnectionService, private version: VersionService) {
   }
 
   ngOnInit(): void {
+    this.getOwnership();
     this.version.apiVersion().subscribe((v: string[]) => {
-      this.currentVersion = v[0];
-      this.getOwnership();
-    }, error => {
-      console.error('[Assets] failed to load Data Dragon version', error);
-      this.failOwnership('Could not load the current Data Dragon version.');
+      this.currentVersion = v[0] || '';
+      this.refreshChampionIcons();
+    }, () => {
+      this.currentVersion = '';
     });
   }
 
@@ -107,11 +105,6 @@ export class ChampionPurchaseDateComponent implements OnInit {
         return;
       }
 
-      const hasClassicChampions = champions.some(champion => champion && isClassicChampionKey(Number(champion.id)));
-      const classicData = hasClassicChampions
-        ? await firstValueFrom(this.championService.getClassicChampionData()).catch(() => null)
-        : null;
-
       const ownedChamps = [];
       for (const champion of champions) {
         if (!champion || !champion.ownership || !champion.ownership.owned) continue;
@@ -128,9 +121,7 @@ export class ChampionPurchaseDateComponent implements OnInit {
           skins: [],
           iconSrc: ''
         };
-        o.iconSrc = isClassic
-          ? communityDragonAssetUrl(champion.squarePortraitPath || `v1/champion-icons/${Number(champion.id)}.png`, classicData ? classicData.branch : 'latest')
-          : `https://ddragon.leagueoflegends.com/cdn/${this.currentVersion}/img/champion/${o.alt}.png`;
+        o.iconSrc = this.championIconUrl(o.alt, isClassic);
 
         const skins = Array.isArray(champion.skins) ? champion.skins : [];
         for (let j = 1; j < skins.length; j++) {
@@ -165,6 +156,21 @@ export class ChampionPurchaseDateComponent implements OnInit {
     if (this.availableRosters.length && !this.availableRosters.some(roster => roster.id === this.activeRoster)) {
       this.activeRoster = this.availableRosters[0].id;
     }
+  }
+
+  private refreshChampionIcons(): void {
+    if (!this.currentVersion || !this.ownedChamps) return;
+    this.ownedChamps.forEach(champion => {
+      champion.iconSrc = this.championIconUrl(String(champion.alt || ''), this.championRoster(champion) === 'classic');
+    });
+  }
+
+  private championIconUrl(alias: string, classic: boolean): string {
+    if (!this.currentVersion) return '';
+    const dataDragonAlias = classic
+      ? this.getDataDragonAlias(alias.replace(/^Jade_/, ''))
+      : alias;
+    return `https://ddragon.leagueoflegends.com/cdn/${this.currentVersion}/img/champion/${dataDragonAlias}.png`;
   }
 
   public setRoster(rosterId: string): void {

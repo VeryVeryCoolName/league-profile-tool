@@ -6,6 +6,7 @@ import {ElectronService} from '../core/services/electron/electron.service';
 import {LcuEventsService, LcuJsonApiEvent} from '../core/services/lcu-events/lcu-events.service';
 import {MatDialog} from '@angular/material/dialog';
 import {DialogComponent} from '../core/dialog/dialog.component';
+import {VersionService} from '../core/services/version/version.service';
 
 type PresenceFilter = 'all' | 'online' | 'offline' | 'busy' | 'mobile';
 type RefineToggle = 'discord' | 'league' | 'eligible' | 'lobby';
@@ -38,6 +39,7 @@ interface FriendCardView {
   displayName: string;
   gameName: string;
   tagLine: string;
+  profileIconId: number;
   profileIconUrl: string;
   availability: string;
   availabilityLabel: string;
@@ -142,6 +144,8 @@ export class FriendsComponent implements OnDestroy {
   private readonly removeAnimationMs = 260;
   private readonly removalTimers: Array<ReturnType<typeof setTimeout>> = [];
   private readonly eventsSubscription: Subscription;
+  private readonly versionSubscription: Subscription;
+  private dataDragonVersion = '';
   private lobbyRefreshTimer: ReturnType<typeof setTimeout> | null = null;
   private lobbyRefreshActive = false;
   private refreshedForConnection = false;
@@ -151,8 +155,18 @@ export class FriendsComponent implements OnDestroy {
     private connector: ConnectorService,
     private electronService: ElectronService,
     private lcuEventsService: LcuEventsService,
-    private dialog: MatDialog
+    private dialog: MatDialog,
+    private versionService: VersionService
   ) {
+    this.versionSubscription = this.versionService.apiVersion().subscribe(versions => {
+      this.dataDragonVersion = versions[0] || '';
+      if (!this.dataDragonVersion) return;
+      this.friends = this.friends.map(friend => ({
+        ...friend,
+        profileIconUrl: this.profileIconUrl(friend.profileIconId)
+      }));
+      this.applyFilters();
+    });
     this.connectorSubscription = this.connector.ready$.subscribe(ready => {
       if (!ready) {
         this.refreshedForConnection = false;
@@ -174,6 +188,7 @@ export class FriendsComponent implements OnDestroy {
   ngOnDestroy(): void {
     this.connectorSubscription.unsubscribe();
     this.eventsSubscription.unsubscribe();
+    this.versionSubscription.unsubscribe();
     if (this.lobbyRefreshTimer !== null) clearTimeout(this.lobbyRefreshTimer);
     this.removalTimers.forEach(timer => clearTimeout(timer));
   }
@@ -565,6 +580,7 @@ export class FriendsComponent implements OnDestroy {
       displayName,
       gameName,
       tagLine,
+      profileIconId: Number.isFinite(profileIconId) && profileIconId > 0 ? profileIconId : 1,
       profileIconUrl: this.profileIconUrl(profileIconId),
       availability,
       availabilityLabel: this.availabilityLabel(availability, isMobile),
@@ -930,6 +946,9 @@ export class FriendsComponent implements OnDestroy {
 
   private profileIconUrl(iconId: number): string {
     const id = !isNaN(iconId) && iconId > 0 ? iconId : 1;
+    if (this.dataDragonVersion) {
+      return `https://ddragon.leagueoflegends.com/cdn/${this.dataDragonVersion}/img/profileicon/${id}.png`;
+    }
     return 'https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/v1/profile-icons/' + id + '.jpg';
   }
 
