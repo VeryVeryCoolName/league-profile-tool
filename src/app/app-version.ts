@@ -14,6 +14,16 @@ export function normalizeVersion(value: string): string {
   return parts.slice(0, 3).join('.');
 }
 
+export function compareVersions(left: string, right: string): number {
+  const a = normalizeVersion(left).split('.').map(Number);
+  const b = normalizeVersion(right).split('.').map(Number);
+  for (let index = 0; index < 3; index++) {
+    const difference = (a[index] || 0) - (b[index] || 0);
+    if (difference !== 0) return Math.sign(difference);
+  }
+  return 0;
+}
+
 export function shortVersion(version: string): string {
   const normalized = normalizeVersion(version);
   return normalized ? normalized.split('.').slice(0, 2).join('.') : '';

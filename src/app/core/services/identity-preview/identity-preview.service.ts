@@ -5,6 +5,7 @@ import {VersionService} from '../version/version.service';
 import {ChampionService} from '../champion/champion.service';
 import {ConnectorService} from '../connector/connector.service';
 import {LcuEventsService, LcuJsonApiEvent} from '../lcu-events/lcu-events.service';
+import {findCatalogSkin} from '../../animated-skins';
 import {isClassicChampionKey, isClassicRankedQueue} from '../../classic';
 import {bonusBackdropImageUrl, bonusBackdropVideoUrl, bonusBackgroundForIconId} from '../../bonus-backgrounds';
 import {profileIconImageUrl} from '../../cn-icons';
@@ -228,6 +229,11 @@ export class IdentityPreviewService implements OnDestroy {
   }
 
   public applyRealChallengeRank(level: string, points: number | null): void {
+    const current = this.stateSubject.value;
+    const stillSelected = current.challengeSpoofActive
+      && String(current.challengeCrystalLevel || '').toUpperCase() === String(level || '').toUpperCase()
+      && Number(current.challengePoints) === Number(points);
+    if (stillSelected) return;
     this.patchState({
       loaded: true,
       challengeCrystalLevel: level,
@@ -352,7 +358,7 @@ export class IdentityPreviewService implements OnDestroy {
       const fallbackLabel = `${championName} skin ${skinNumber} (${backgroundSkinId})`;
       this.patchState({
         backgroundImageUrl: `https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${championId}_${skinNumber}.jpg`,
-        backgroundVideoUrl: this.knownAnimatedSkinVideoUrl(backgroundSkinId),
+        backgroundVideoUrl: '',
         backgroundLabel: fallbackLabel
       });
       void this.resolveDataDragonSkinName(championId, skinNumber).then(skinName => {
@@ -474,11 +480,10 @@ export class IdentityPreviewService implements OnDestroy {
         this.resolveDataDragonSkinName(championId, skinNumber)
       ]);
       const skinName = this.catalogSkinName(catalogSkin, championName) || dataDragonSkinName;
-      const catalogVideoUrl = communityDragonAssetUrl(catalogSkin && catalogSkin.splashVideoPath);
 
       return {
         url: `https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${championId}_${skinNumber}.jpg`,
-        videoUrl: this.knownAnimatedSkinVideoUrl(backgroundSkinId) || catalogVideoUrl,
+        videoUrl: communityDragonAssetUrl(catalogSkin && catalogSkin.splashVideoPath),
         label: `${skinName || `${championName} skin ${skinNumber}`} (${backgroundSkinId})`
       };
     } catch (error) {
@@ -510,7 +515,7 @@ export class IdentityPreviewService implements OnDestroy {
   private async resolveCatalogSkin(backgroundSkinId: number, championKey: number): Promise<Record<string, any> | null> {
     try {
       const catalog = await firstValueFrom(this.championService.getSkinCatalog());
-      const skin = catalog && catalog[String(backgroundSkinId)];
+      const skin = findCatalogSkin(catalog, backgroundSkinId);
       if (skin) return skin;
     } catch (error) {
       console.warn('[Preview] skin catalog unavailable', error);
@@ -549,14 +554,6 @@ export class IdentityPreviewService implements OnDestroy {
     } catch (error) {
       return '';
     }
-  }
-
-  private knownAnimatedSkinVideoUrl(backgroundSkinId: number): string {
-    if (backgroundSkinId !== 103086) return '';
-    return communityDragonAssetUrl(
-      '/lol-game-data/assets/ASSETS/Characters/Ahri/Skins/Skin86/AnimatedSplash/Ahri_Skin86_centered.SKINS_Ahri_HoL.webm',
-      '14.12'
-    );
   }
 
   private catalogSkinName(skin: Record<string, any> | null, championName: string): string {

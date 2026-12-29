@@ -6,7 +6,7 @@
           <h2>Match Tools</h2>
           <p>{{state.champSelect.phase || state.readyCheckStatus}}</p>
         </div>
-        <span class="ready-pill" [class.active]="state.readyCheckStatus === 'Ready Check'" [class.accepted]="state.readyCheckStatus === 'Accepted'">
+        <span class="state-mark" [class.waiting]="state.readyCheckStatus === 'Ready Check'" [class.good]="state.readyCheckStatus === 'Accepted'">
           {{state.readyCheckStatus}}
         </span>
       </div>
@@ -77,7 +77,7 @@
             <h2>Champion Select</h2>
             <p>{{state.champSelect.status}}</p>
           </div>
-          <span class="phase-pill">{{state.champSelect.phase || 'No phase'}}</span>
+          <span class="state-mark info">{{state.champSelect.phase || 'No phase'}}</span>
         </div>
         <div class="champ-grid" [class.solo]="!state.champSelect.laneContextEnabled">
           <div class="info-card champion-card primary-champion-card">

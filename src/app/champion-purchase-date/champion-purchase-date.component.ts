@@ -1,5 +1,7 @@
-import {Component, OnInit, ChangeDetectionStrategy} from '@angular/core';
+import {Component, OnDestroy, OnInit, ChangeDetectionStrategy} from '@angular/core';
 import {Sort} from '@angular/material/sort';
+import {Subscription} from 'rxjs';
+import {ConnectorService} from "../core/services/connector/connector.service";
 import {LCUConnectionService} from "../core/services/lcuconnection/lcuconnection.service";
 import {VersionService} from "../core/services/version/version.service";
 import {isClassicChampionKey} from "../core/classic";
@@ -12,7 +14,7 @@ import {isClassicChampionKey} from "../core/classic";
     changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
-export class ChampionPurchaseDateComponent implements OnInit {
+export class ChampionPurchaseDateComponent implements OnInit, OnDestroy {
   public ownedChamps = null;
   public ownershipLoading = true;
   public ownershipError = '';
@@ -33,17 +35,38 @@ export class ChampionPurchaseDateComponent implements OnInit {
     Wukong: 'MonkeyKing'
   };
 
-  constructor(private lcuConnectionService: LCUConnectionService, private version: VersionService) {
+  private connectionSubscription: Subscription | null = null;
+  private ownershipRequest = 0;
+
+  constructor(
+    private lcuConnectionService: LCUConnectionService,
+    private version: VersionService,
+    private connectorService: ConnectorService
+  ) {
   }
 
   ngOnInit(): void {
-    this.getOwnership();
+    this.connectionSubscription = this.connectorService.ready$.subscribe(ready => {
+      if (ready) {
+        this.showingSkins = false;
+        void this.getOwnership();
+        return;
+      }
+      if (!this.ownershipLoading) return;
+      this.ownershipRequest++;
+      this.failOwnership('Start the League client to see your purchase dates.');
+    });
     this.version.apiVersion().subscribe((v: string[]) => {
       this.currentVersion = v[0] || '';
       this.refreshChampionIcons();
     }, () => {
       this.currentVersion = '';
     });
+  }
+
+  ngOnDestroy(): void {
+    this.ownershipRequest++;
+    if (this.connectionSubscription) this.connectionSubscription.unsubscribe();
   }
 
   public sortData(sort: Sort): void {
@@ -85,6 +108,7 @@ export class ChampionPurchaseDateComponent implements OnInit {
   }
 
   private async getOwnership(): Promise<void> {
+    const request = ++this.ownershipRequest;
     this.ownedChamps = [];
     this.filteredChamps = [];
     this.availableRosters = [];
@@ -92,6 +116,7 @@ export class ChampionPurchaseDateComponent implements OnInit {
     this.ownershipError = '';
     try {
       const response = await this.lcuConnectionService.requestCustomAPI({}, 'GET', '/lol-summoner/v1/current-summoner');
+      if (request !== this.ownershipRequest) return;
       const summoner = this.parseResponse(response);
       if (!summoner || !summoner.summonerId) {
         this.failOwnership('Could not load the current summoner from LCU.');
@@ -99,6 +124,7 @@ export class ChampionPurchaseDateComponent implements OnInit {
       }
 
       const ownedC = await this.lcuConnectionService.requestCustomAPI({}, 'GET', `/lol-champions/v1/inventories/${String(summoner.summonerId)}/champions`);
+      if (request !== this.ownershipRequest) return;
       const champions = this.parseResponse(ownedC);
       if (!Array.isArray(champions)) {
         this.failOwnership('Could not load champion ownership from LCU.');
@@ -143,6 +169,7 @@ export class ChampionPurchaseDateComponent implements OnInit {
       this.refreshChampionView();
       this.ownershipLoading = false;
     } catch (error) {
+      if (request !== this.ownershipRequest) return;
       console.error('[LCU] failed to load champion ownership', error);
       this.failOwnership('Could not load champion ownership from LCU.');
     }

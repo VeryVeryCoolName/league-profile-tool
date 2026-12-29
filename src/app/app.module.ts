@@ -1,5 +1,5 @@
 import {BrowserModule} from '@angular/platform-browser';
-import {NgModule} from '@angular/core';
+import {inject, NgModule, provideAppInitializer} from '@angular/core';
 import {FormsModule} from '@angular/forms';
 import {MatTabsModule} from '@angular/material/tabs';
 import {provideAnimationsAsync} from '@angular/platform-browser/animations/async';
@@ -25,8 +25,13 @@ import { LcuExplorerComponent } from './lcu-explorer/lcu-explorer.component';
 import {IdentityPreviewComponent} from './identity-preview/identity-preview.component';
 import {MatchToolsComponent} from './match-tools/match-tools.component';
 import {FriendsComponent} from './friends/friends.component';
+import {LoopVideoDirective} from './core/directives/loop-video.directive';
+import {ProfileBorderComponent} from './profile-border/profile-border.component';
+import {IconAutomationService} from './core/services/icon-automation/icon-automation.service';
+import {PresenceAutomationService} from './core/services/presence-automation/presence-automation.service';
+import {ProfileBorderService} from './core/services/profile-border/profile-border.service';
 
-@NgModule({ declarations: [AppComponent, HomeComponent, StatusComponent, DialogComponent, BackgroundComponent, ChampionsPipe, ChatrankComponent, ChampionPurchaseDateComponent, CustomapiComponent, FaqComponent, CustomiconComponent, LcuExplorerComponent, IdentityPreviewComponent, MatchToolsComponent, FriendsComponent],
+@NgModule({ declarations: [AppComponent, HomeComponent, StatusComponent, DialogComponent, BackgroundComponent, ChampionsPipe, ChatrankComponent, ChampionPurchaseDateComponent, CustomapiComponent, FaqComponent, CustomiconComponent, LcuExplorerComponent, IdentityPreviewComponent, MatchToolsComponent, FriendsComponent, ProfileBorderComponent, LoopVideoDirective],
     bootstrap: [AppComponent], imports: [BrowserModule,
         FormsModule,
         MatTabsModule,
@@ -37,6 +42,11 @@ import {FriendsComponent} from './friends/friends.component';
         MatSelectModule,
         MatSortModule], providers: [
         provideAnimationsAsync(),
+        provideAppInitializer(() => {
+            inject(ProfileBorderService);
+            inject(PresenceAutomationService);
+            inject(IconAutomationService);
+        }),
         provideHttpClient(withXhr(), withInterceptorsFromDi()),
         {provide: MAT_DIALOG_DEFAULT_OPTIONS, useValue: {autoFocus: false, restoreFocus: true}}
     ] })

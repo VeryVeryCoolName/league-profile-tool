@@ -260,9 +260,14 @@ export class MatchToolsService implements OnDestroy {
     try {
       await this.refreshGameflow();
       const currentPhase = this.stateSubject.value.champSelect.phase;
-      if (currentPhase && currentPhase !== 'ChampSelect') {
-        this.ensureChampionNames().catch(() => undefined);
-        this.ensureRecommendedChampionPositions().catch(() => undefined);
+      if (!currentPhase) return;
+      this.ensureChampionNames().catch(() => undefined);
+      const positions = this.ensureRecommendedChampionPositions().catch(() => undefined);
+      if (currentPhase !== 'ChampSelect') return;
+      await positions;
+      const session = this.parseResponse(await this.lcuConnectionService.requestCustomAPI({}, 'GET', '/lol-champ-select/v1/session'));
+      if (!this.lastChampSelectSession && this.stateSubject.value.champSelect.phase === 'ChampSelect') {
+        await this.applyChampSelectSession(session);
       }
     } finally {
       this.bootstrapInFlight = false;
@@ -318,14 +323,18 @@ export class MatchToolsService implements OnDestroy {
 
     if (state === 'inprogress') {
       this.acceptedResponseSuppressUntil = 0;
+      if (playerResponse === 'accepted') {
+        this.clearAutoAcceptTimer();
+        this.patchState({
+          readyCheckStatus: 'Accepted',
+          readyCheckMessage: 'Ready check accepted'
+        });
+        return;
+      }
       this.patchState({
         readyCheckStatus: 'Ready Check',
         readyCheckMessage: ''
       });
-      if (playerResponse === 'accepted') {
-        this.clearAutoAcceptTimer();
-        return;
-      }
       if (this.isAutoAcceptModeEnabled()) this.scheduleAutoAccept();
       return;
     }
@@ -402,7 +411,7 @@ export class MatchToolsService implements OnDestroy {
         this.ensureRecommendedChampionPositions().catch(() => undefined);
       }
       this.patchState({
-        readyCheckStatus: phase === 'Matchmaking' ? 'Searching' : this.stateSubject.value.readyCheckStatus,
+        readyCheckStatus: phase === 'Matchmaking' ? 'Searching' : phase === 'ReadyCheck' ? this.stateSubject.value.readyCheckStatus : 'Idle',
         readyCheckMessage: ''
       });
       return;
@@ -879,16 +888,16 @@ export class MatchToolsService implements OnDestroy {
   }
 
   private async ensureRecommendedChampionPositions(): Promise<void> {
-    if (this.stateSubject.value.champSelect.phase === 'ChampSelect') return;
     if (Object.keys(this.recommendedPositionsByChampionId).length > 0) return;
     if (this.recommendedPositionsPromise === null) {
-      this.recommendedPositionsPromise = this.loadRecommendedChampionPositions();
+      this.recommendedPositionsPromise = this.loadRecommendedChampionPositions().finally(() => {
+        this.recommendedPositionsPromise = null;
+      });
     }
     await this.recommendedPositionsPromise;
   }
 
   private async loadRecommendedChampionPositions(): Promise<void> {
-    if (this.stateSubject.value.champSelect.phase === 'ChampSelect') return;
     const response = await this.lcuConnectionService.requestCustomAPI({}, 'GET', '/lol-perks/v1/recommended-champion-positions');
     const payload = this.parseResponse(response) as Record<string, RecommendedChampionPositionPayload>;
     if (!payload || typeof payload !== 'object' || this.isLcuErrorResponse(payload)) return;
@@ -973,6 +982,7 @@ export class MatchToolsService implements OnDestroy {
     this.acceptedStatusTimer = setTimeout(() => {
       this.acceptedStatusTimer = null;
       if (this.stateSubject.value.readyCheckStatus !== 'Accepted') return;
+      if (this.stateSubject.value.champSelect.phase === 'ReadyCheck') return;
       this.patchState({
         readyCheckStatus: 'Idle',
         readyCheckMessage: '',

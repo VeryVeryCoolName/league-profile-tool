@@ -1,0 +1,263 @@
+.border-page {
+  display: grid;
+  gap: 1.15rem;
+  width: min(100%, 64rem);
+  margin-inline: auto;
+}
+
+.border-panel {
+  display: grid;
+  gap: 1rem;
+}
+
+.border-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: flex-start;
+}
+
+.border-header .panel-header {
+  margin-bottom: 0;
+}
+
+.border-header .state-mark {
+  margin-top: 0.2rem;
+}
+
+h3 {
+  margin: 0 0 0.5rem;
+  color: var(--text);
+  font-size: 1.05rem;
+  line-height: 1.2;
+}
+
+.ranked-panel {
+  display: grid;
+  gap: 1rem;
+}
+
+.ranked-panel .panel-header {
+  margin-bottom: 0;
+}
+
+.ranked-panel h3 {
+  margin: 0;
+}
+
+.place-list {
+  display: grid;
+  margin: 0;
+  border-top: 1px solid var(--line);
+}
+
+.place {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.6rem 0.1rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.place dt {
+  color: var(--text);
+}
+
+.place dd {
+  margin: 0;
+  color: var(--muted);
+  text-align: right;
+}
+
+.place.cleared dd {
+  color: var(--success);
+}
+
+.status-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.status-card {
+  display: grid;
+  gap: 0.25rem;
+  align-content: start;
+  min-width: 0;
+  padding: 0.78rem 0.9rem;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  transition: border-color 140ms ease;
+}
+
+.status-card.cleared {
+  border-color: rgba(94, 227, 154, 0.35);
+}
+
+.status-card.waiting {
+  border-color: rgba(245, 200, 107, 0.35);
+}
+
+.status-card span {
+  color: #9fd3ff;
+  font-size: 0.78rem;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.status-card strong {
+  color: #fff;
+  overflow-wrap: anywhere;
+}
+
+.status-card small {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.panel-actions {
+  margin-top: 0;
+}
+
+.mode-toggle {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 1rem;
+  align-items: center;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.mode-toggle:hover,
+.mode-toggle.active {
+  border-color: rgba(105, 189, 245, 0.45);
+  background: var(--surface-hover);
+}
+
+.mode-toggle.disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.mode-toggle.disabled:hover {
+  border-color: var(--line);
+  background: var(--surface);
+}
+
+.toggle-copy {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.toggle-copy strong {
+  color: var(--text);
+  font-size: 0.98rem;
+  line-height: 1.2;
+}
+
+.toggle-copy small {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.mode-toggle input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.mode-toggle input:focus-visible + .switch-track {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.switch-track {
+  position: relative;
+  width: 3.15rem;
+  height: 1.68rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.switch-track::after {
+  position: absolute;
+  top: 0.21rem;
+  left: 0.22rem;
+  width: 1.05rem;
+  height: 1.05rem;
+  content: "";
+  border-radius: 3px;
+  background: #d7e4ee;
+  transition: transform 140ms ease, background 140ms ease;
+}
+
+.mode-toggle input:checked + .switch-track {
+  border-color: rgba(94, 227, 154, 0.55);
+  background: rgba(94, 227, 154, 0.2);
+}
+
+.mode-toggle input:checked + .switch-track::after {
+  transform: translateX(1.43rem);
+  background: var(--success);
+}
+
+.notice {
+  margin: 0;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface-soft);
+  color: var(--muted);
+}
+
+.notice.experimental {
+  border-color: rgba(245, 200, 107, 0.3);
+  color: var(--text);
+}
+
+.notice.experimental strong {
+  color: var(--warning);
+}
+
+.notice.error {
+  border-color: rgba(255, 146, 155, 0.35);
+  background: rgba(255, 146, 155, 0.08);
+  color: var(--danger);
+}
+
+.last-action {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+@media (max-width: 760px) {
+  .status-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .border-header {
+    display: grid;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-card,
+  .mode-toggle,
+  .switch-track,
+  .switch-track::after {
+    transition: none;
+  }
+}

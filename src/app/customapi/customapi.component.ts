@@ -64,35 +64,15 @@ export class CustomapiComponent {
   public endPoint: string;
   public requestLoading = false;
   private readonly sensitiveKeys = [
-    'access',
-    'auth',
     'authorization',
-    'code',
     'cookie',
-    'displayname',
-    'discordid',
     'entitlement',
-    'gamename',
-    'gametag',
-    'id',
-    'idtoken',
-    'invitation',
-    'join',
+    'joincode',
     'jwt',
-    'link',
-    'name',
-    'note',
     'password',
-    'pid',
-    'puuid',
-    'refresh',
     'secret',
-    'session',
-    'statusmessage',
-    'summary',
-    'summoner',
-    'token',
-    'url'
+    'smarturl',
+    'token'
   ];
 
   constructor(private lcuConnectionService: LCUConnectionService) {
@@ -167,9 +147,7 @@ export class CustomapiComponent {
 
   private isSensitiveKey(key: string): boolean {
     const normalized = String(key || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-    return this.sensitiveKeys.some(value => normalized.indexOf(value) >= 0) ||
-      normalized.endsWith('id') ||
-      normalized.endsWith('ids');
+    return this.sensitiveKeys.some(value => normalized.indexOf(value) >= 0);
   }
 
   private isSensitiveString(value: string): boolean {
@@ -177,6 +155,7 @@ export class CustomapiComponent {
     if (trimmed.length < 1) return false;
     if (/^[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}$/.test(trimmed)) return true;
     if (/join.?code|access.?token|refresh.?token|id.?token|authorization|cookie/i.test(trimmed)) return true;
+    if (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(trimmed)) return false;
     return /^[A-Za-z0-9_-]{24,}$/.test(trimmed) && /[A-Za-z]/.test(trimmed) && /\d/.test(trimmed);
   }
 

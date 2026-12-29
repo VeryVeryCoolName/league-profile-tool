@@ -7,7 +7,7 @@ import {ChampionService} from "../core/services/champion/champion.service";
 import {IdentityPreviewService} from "../core/services/identity-preview/identity-preview.service";
 import {ProfileIconService} from "../core/services/profile-icon/profile-icon.service";
 import {isClassicChampionKey} from "../core/classic";
-import {BONUS_BACKGROUNDS, BonusBackground, bonusBackgroundImageUrl} from "../core/bonus-backgrounds";
+import {BONUS_BACKGROUNDS, BonusBackground, bonusBackdropVideoUrl, bonusBackgroundImageUrl} from "../core/bonus-backgrounds";
 import {communityDragonAssetUrl, communityDragonChampionCdnUrl} from "../core/community-dragon";
 import {Subscription} from 'rxjs';
 
@@ -40,6 +40,7 @@ export class BackgroundComponent implements OnInit, OnDestroy {
   public searchText: string;
   public championsLoading = true;
   public skinsLoading = false;
+  public skinsError = '';
   public skinsLoaded = 0;
   public skinsTotal = 0;
   public selectedBackgroundSkinId: number | null = null;
@@ -48,6 +49,8 @@ export class BackgroundComponent implements OnInit, OnDestroy {
   public filteredBonusBackgrounds: Array<Record<string, unknown>> = [];
   public applyingBonusKey: string | null = null;
   private previewSubscription: Subscription;
+  private animatedSkinsSubscription: Subscription | null = null;
+  private skinVideoUrls = new Map<number, string>();
 
   constructor(public dialog: MatDialog, private lcuConnectionService: LCUConnectionService, private version: VersionService, private championData: ChampionService, private identityPreviewService: IdentityPreviewService, private profileIconService: ProfileIconService) {
     this.previewSubscription = this.identityPreviewService.state$.subscribe(state => {
@@ -58,6 +61,7 @@ export class BackgroundComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.buildBonusBackgrounds();
+    this.loadAnimatedSkins();
     if (BackgroundComponent.cachedChampionImages.length) {
       this.currentVersion = BackgroundComponent.cachedVersion;
       this.championImages = BackgroundComponent.cachedChampionImages;
@@ -120,6 +124,7 @@ export class BackgroundComponent implements OnInit, OnDestroy {
     this.skinsImages = [];
     this.showingSkins = true;
     this.skinsLoading = true;
+    this.skinsError = '';
     this.skinsLoaded = 0;
     this.skinsTotal = 0;
     const requestId = ++this.skinRequestId;
@@ -140,6 +145,19 @@ export class BackgroundComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.previewSubscription.unsubscribe();
+    this.animatedSkinsSubscription?.unsubscribe();
+  }
+
+  private loadAnimatedSkins(): void {
+    this.animatedSkinsSubscription = this.championData.getAnimatedSkins().subscribe(skins => {
+      this.skinVideoUrls = new Map(Array.from(skins, ([id, videos]) => [id, videos.tileVideoUrl]));
+    }, error => {
+      console.warn('[Assets] animated skins unavailable', error);
+    });
+  }
+
+  public skinVideoUrl(skinId: unknown): string {
+    return this.skinVideoUrls.get(Number(skinId)) || '';
   }
 
   private loadDataDragonSkins(alt: string, requestId: number): void {
@@ -149,20 +167,32 @@ export class BackgroundComponent implements OnInit, OnDestroy {
         const skins = champion["data"][alt]["skins"];
         const skinImages = this.buildSkinImages(alt, skins);
         this.skinsTotal = skinImages.length;
-        this.preloadImages(skinImages, requestId).then(loadedSkins => {
-          if (requestId !== this.skinRequestId) return;
-          BackgroundComponent.cachedSkins[alt] = loadedSkins;
-          this.skinsImages = loadedSkins;
-          this.skinsLoading = false;
-        });
+        this.preloadImages(skinImages, requestId).then(loadedSkins => this.finishSkins(alt, skinImages.length, loadedSkins, requestId));
       }, error => {
         console.error('[Assets] failed to load champion skin data', {champion: alt, error});
-        this.skinsLoading = false;
+        this.failSkins(requestId);
       });
     } catch (error) {
       console.error(error);
-      this.skinsLoading = false;
+      this.failSkins(requestId);
     }
+  }
+
+  private finishSkins(alt: string, expected: number, loadedSkins: Array<Record<string, unknown>>, requestId: number): void {
+    if (requestId !== this.skinRequestId) return;
+    if (!loadedSkins.length) {
+      this.failSkins(requestId);
+      return;
+    }
+    if (loadedSkins.length === expected) BackgroundComponent.cachedSkins[alt] = loadedSkins.map(skin => ({...skin}));
+    this.skinsImages = loadedSkins;
+    this.skinsLoading = false;
+  }
+
+  private failSkins(requestId: number): void {
+    if (requestId !== this.skinRequestId) return;
+    this.skinsLoading = false;
+    this.skinsError = 'Could not load these backgrounds. Check your internet connection, then go back and try again.';
   }
 
   private loadClassicChampions(): void {
@@ -220,15 +250,10 @@ export class BackgroundComponent implements OnInit, OnDestroy {
         return {...image, order: index};
       });
       this.skinsTotal = orderedSkins.length;
-      this.preloadImages(orderedSkins, requestId).then(loadedSkins => {
-        if (requestId !== this.skinRequestId) return;
-        BackgroundComponent.cachedSkins[alt] = loadedSkins;
-        this.skinsImages = loadedSkins;
-        this.skinsLoading = false;
-      });
+      this.preloadImages(orderedSkins, requestId).then(loadedSkins => this.finishSkins(alt, orderedSkins.length, loadedSkins, requestId));
     }, error => {
       console.error('[Assets] failed to load Classic champion skin data', {champion: alt, error});
-      this.skinsLoading = false;
+      this.failSkins(requestId);
     });
   }
 
@@ -349,6 +374,7 @@ export class BackgroundComponent implements OnInit, OnDestroy {
       key: background.key,
       title: background.title,
       src: bonusBackgroundImageUrl(background),
+      videoUrl: bonusBackdropVideoUrl(background, background.iconIds[0]),
       loaded: false,
       broken: false
     }));
@@ -430,6 +456,9 @@ export class BackgroundComponent implements OnInit, OnDestroy {
 
       skinImages.push({
         src: `https://ddragon.leagueoflegends.com/cdn/img/champion/loading/${alt}_${skinNum}.jpg`,
+        fallbackSrc: alt === 'Fiddlesticks'
+          ? `https://ddragon.leagueoflegends.com/cdn/img/champion/loading/FiddleSticks_${skinNum}.jpg`
+          : '',
         alt: skin.id,
         num: skinNum,
         name: this.displaySkinName(skin.name, championName),
@@ -458,7 +487,7 @@ export class BackgroundComponent implements OnInit, OnDestroy {
     if (skin.id === undefined || skin.id === null) return false;
     if (typeof skin.name === 'string' && skin.name.trim() === '') return false;
     if (typeof skin.name === 'string' && skin.name.toLowerCase() === 'default' && skin.num !== 0) return false;
-    if (this.isChromaVariantName(skin.name)) return false;
+    if (skin.parentSkin !== undefined && skin.parentSkin !== null) return false;
 
     const championKey = this.championKeys[alt];
     const skinId = parseInt(String(skin.id), 10);
@@ -467,15 +496,6 @@ export class BackgroundComponent implements OnInit, OnDestroy {
     }
 
     return true;
-  }
-
-  private isChromaVariantName(name: unknown): boolean {
-    const normalized = String(name || '').trim().toLowerCase();
-    if (!normalized) return false;
-    return /\([^)]+\)\s*$/.test(normalized) ||
-      /\bmythic chroma\b/.test(normalized) ||
-      /\bchroma\b/.test(normalized) ||
-      /\bforge (black iron|bronze|copper)\b/.test(normalized);
   }
 
   private preloadImages(images: Array<Record<string, unknown>>, requestId: number): Promise<Array<Record<string, unknown>>> {

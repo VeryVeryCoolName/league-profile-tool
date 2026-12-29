@@ -39,7 +39,7 @@
                 <span class="method">{{endpoint.method}}</span>
                 <span class="path">{{endpoint.path}}</span>
               </button>
-              <span class="status" [ngClass]="statusClass(state.status)">
+              <span class="state-mark" [ngClass]="statusClass(state.status)">
                 {{state.status}}
               </span>
             </header>

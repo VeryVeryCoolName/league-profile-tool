@@ -222,24 +222,13 @@ export class CustomiconComponent implements OnInit, OnDestroy {
   }
 
   private queueOwnedIconInventoryLoad(): void {
-    if (this.profileIconService.inventoryLoaded) {
-      this.syncInventoryUiState();
+    if (this.connectorSubscription) {
+      this.applyOwnershipMetadata();
       return;
     }
-
-    if (!this.connector.isReady()) {
-      if (!this.connectorSubscription) {
-        this.connectorSubscription = this.connector.ready$.subscribe(ready => {
-          if (!ready) return;
-          void this.loadOwnedIconInventory();
-          this.connectorSubscription.unsubscribe();
-          this.connectorSubscription = null;
-        });
-      }
-      return;
-    }
-
-    void this.loadOwnedIconInventory();
+    this.connectorSubscription = this.connector.ready$.subscribe(ready => {
+      if (ready) void this.loadOwnedIconInventory();
+    });
   }
 
   private async loadOwnedIconInventory(): Promise<void> {

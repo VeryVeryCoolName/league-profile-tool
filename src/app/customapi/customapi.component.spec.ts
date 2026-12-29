@@ -24,4 +24,24 @@ describe('CustomapiComponent', () => {
   it('should create', () => {
     expect(component).toBeTruthy();
   });
+
+  it('should hide login secrets and nothing else', () => {
+    const shown = JSON.parse(component['formatResponse'](JSON.stringify({
+      gameName: 'Test',
+      profileIconId: 29,
+      puuid: '0f8fad5b-d9cb-469f-a165-70867728950e',
+      linked: false,
+      idToken: 'secret-value',
+      joinCode: 'ABC123'
+    })));
+
+    expect(shown).toEqual({
+      gameName: 'Test',
+      profileIconId: 29,
+      puuid: '0f8fad5b-d9cb-469f-a165-70867728950e',
+      linked: false,
+      idToken: '[REDACTED]',
+      joinCode: '[REDACTED]'
+    });
+  });
 });

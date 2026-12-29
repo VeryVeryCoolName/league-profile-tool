@@ -29,6 +29,8 @@ export class IconAutomationService implements OnDestroy {
   private readonly appliedSubscription: Subscription;
   private reapplyTimer: ReturnType<typeof setTimeout> | null = null;
   private reapplyInFlight = false;
+  private desiredPuuid = '';
+  private readonly cooldownMs = 4500;
   private lastAttemptAt = 0;
   private suppressedUntil = 0;
   private fightCount = 0;
@@ -80,7 +82,8 @@ export class IconAutomationService implements OnDestroy {
     if (!outcome.applied) return;
     this.suppressedUntil = Date.now() + 2500;
     this.fightCount = 0;
-    if (this.stateSubject.value.desiredIconId === outcome.iconId) return;
+    if (this.stateSubject.value.desiredIconId === outcome.iconId && this.desiredPuuid === outcome.puuid) return;
+    this.desiredPuuid = outcome.puuid;
     this.patchState({desiredIconId: outcome.iconId});
     if (this.stateSubject.value.autoReapply) this.savePreference();
   }
@@ -113,29 +116,34 @@ export class IconAutomationService implements OnDestroy {
   private scheduleReapply(): void {
     const state = this.stateSubject.value;
     if (!state.autoReapply || state.desiredIconId === null) return;
-    if (this.isSuppressed()) return;
-
     this.clearReapplyTimer();
+    const now = Date.now();
+    const delay = Math.max(900, this.suppressedUntil - now, this.lastAttemptAt + this.cooldownMs - now);
     this.reapplyTimer = setTimeout(() => {
       this.reapplyTimer = null;
       void this.reapplyIfNeeded();
-    }, 900);
+    }, delay);
   }
 
   private async reapplyIfNeeded(): Promise<void> {
     const state = this.stateSubject.value;
     if (!state.autoReapply || state.desiredIconId === null) return;
     if (!this.connector.isReady()) return;
-    if (this.isSuppressed() || this.reapplyInFlight) return;
     if (this.fightCount >= 3) return;
-
-    const now = Date.now();
-    if (now - this.lastAttemptAt < 4500) return;
-    this.lastAttemptAt = now;
+    if (this.isSuppressed() || this.reapplyInFlight) {
+      this.scheduleReapply();
+      return;
+    }
     this.reapplyInFlight = true;
 
     try {
-      const {accountIconId, chatIconId} = await this.profileIconService.readCurrentIconIds();
+      const {accountIconId, chatIconId, puuid} = await this.profileIconService.readCurrentIconIds();
+      if (!puuid) return;
+      if (!this.desiredPuuid) {
+        this.desiredPuuid = puuid;
+        this.savePreference();
+      }
+      if (this.desiredPuuid !== puuid) return;
       const accountMatches = accountIconId === null || accountIconId === state.desiredIconId;
       const chatMatches = chatIconId === null || chatIconId === state.desiredIconId;
       if (accountMatches && chatMatches) {
@@ -144,6 +152,7 @@ export class IconAutomationService implements OnDestroy {
       }
 
       this.fightCount++;
+      this.lastAttemptAt = Date.now();
       const outcome = await this.profileIconService.applyIcon(state.desiredIconId);
       this.markAction(outcome.applied ? 'Reapplied profile icon' : 'Could not reapply profile icon');
     } catch (error) {
@@ -194,6 +203,7 @@ export class IconAutomationService implements OnDestroy {
       const parsed = JSON.parse(raw);
       if (!parsed || !parsed.enabled) return;
       const iconId = this.numberOrNull(parsed.iconId);
+      this.desiredPuuid = String(parsed.puuid || '');
       this.patchState({autoReapply: true, desiredIconId: iconId});
     } catch (error) {
       this.clearPreference();
@@ -203,7 +213,7 @@ export class IconAutomationService implements OnDestroy {
   private savePreference(): void {
     const state = this.stateSubject.value;
     try {
-      localStorage.setItem(this.storageKey, JSON.stringify({enabled: true, iconId: state.desiredIconId}));
+      localStorage.setItem(this.storageKey, JSON.stringify({enabled: true, iconId: state.desiredIconId, puuid: this.desiredPuuid}));
     } catch (error) {
     }
   }

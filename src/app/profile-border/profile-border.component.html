@@ -1,0 +1,125 @@
+@if (view$ | async; as view) {
+  <main class="border-page">
+    <section class="tool-panel border-panel">
+      <div class="border-header">
+        <div class="panel-header">
+          <h2>Profile Border</h2>
+          <p>Hide the level or ranked border around your summoner icon.</p>
+        </div>
+        <span
+          class="state-mark"
+          [class.good]="view.summary === 'hidden'"
+          [class.info]="view.summary === 'visible'"
+          [class.waiting]="view.summary === 'locked'">
+          {{summaryLabel(view.summary)}}
+        </span>
+      </div>
+
+      <p class="notice experimental">
+        <strong>Experimental.</strong> This has not been tried on a real level {{unlockLevel}} account yet. Please open an issue if
+        it doesn't work.
+      </p>
+
+      @if (!view.connected) {
+        <p class="notice">Start the League client to change your profile border.</p>
+      }
+
+      <div class="status-grid">
+        <div class="status-card" [class.cleared]="view.state.border === 'hidden'">
+          <span>Your border</span>
+          <strong>{{borderLabel(view.state)}}</strong>
+          <small>Shown to you and to other players.</small>
+        </div>
+        <div class="status-card">
+          <span>Your level</span>
+          <strong>{{view.state.level ?? 'Unknown'}}</strong>
+          @if (view.state.level !== null) {
+            <small>You can use borders 1 to {{view.state.maxCrestId}}.</small>
+          }
+        </div>
+        <div class="status-card" [class.cleared]="view.state.canHide" [class.waiting]="view.state.loaded && !view.state.canHide">
+          <span>Hiding unlocks at {{unlockLevel}}</span>
+          <strong>{{unlockLabel(view.state)}}</strong>
+          <small>That is when League allows border {{hiddenCrestId}}, the first one without art.</small>
+        </div>
+      </div>
+
+      <div class="panel-actions">
+        <button
+          mat-flat-button
+          color="primary"
+          type="button"
+          [disabled]="!view.connected || view.state.busy || !view.state.canHide || view.state.border === 'hidden'"
+          (click)="hide()">
+          {{view.state.busy ? 'Working...' : 'Hide border'}}
+        </button>
+        <button
+          mat-stroked-button
+          type="button"
+          [disabled]="!view.connected || view.state.busy || !view.state.canRestore"
+          (click)="restore()">
+          Restore border
+        </button>
+        <button
+          mat-stroked-button
+          type="button"
+          [disabled]="!view.connected || view.state.loading"
+          (click)="refresh()">
+          {{view.state.loading ? 'Checking...' : 'Refresh'}}
+        </button>
+      </div>
+
+      <label class="mode-toggle" [class.active]="view.state.keepHidden" [class.disabled]="!view.state.canHide">
+        <span class="toggle-copy">
+          <strong>Keep border hidden</strong>
+          <small>Hides it again if a border gets picked in the client.</small>
+        </span>
+        <input
+          type="checkbox"
+          [checked]="view.state.keepHidden"
+          [disabled]="!view.state.canHide"
+          (change)="toggleKeepHidden($event)">
+        <span class="switch-track"></span>
+      </label>
+
+      @if (view.state.error) {
+        <p class="notice error" role="alert">{{view.state.error}}</p>
+      } @else if (view.state.lastAction) {
+        <p class="last-action">{{view.state.lastAction}} at {{view.state.lastActionAt}}</p>
+      }
+    </section>
+
+    @if (view.state.rankedPlaces.length) {
+      <section class="tool-panel ranked-panel">
+        <div class="panel-header">
+          <h3>Below level {{unlockLevel}}: ranked lobbies only</h3>
+          <p>
+            League's ranked border has nothing to draw in a ranked lobby where you have no rank, or where your rank has no
+            border art. The trade-off: if you have a rank with border art, everywhere else shows those rank wings instead
+            of your level border.
+          </p>
+        </div>
+
+        <dl class="place-list">
+          @for (place of view.state.rankedPlaces; track place.id) {
+            <div class="place" [class.cleared]="place.look === 'hidden' || place.look === 'ring'">
+              <dt>{{place.label}}</dt>
+              <dd>{{placeLabel(place)}}</dd>
+            </div>
+          }
+        </dl>
+
+        <div class="panel-actions">
+          <button
+            mat-flat-button
+            color="primary"
+            type="button"
+            [disabled]="!view.connected || view.state.busy || view.state.rankedActive"
+            (click)="useRankedBorder()">
+            {{view.state.rankedActive ? 'Ranked border is on' : 'Use ranked border'}}
+          </button>
+        </div>
+      </section>
+    }
+  </main>
+}

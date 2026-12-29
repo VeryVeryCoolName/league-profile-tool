@@ -40,6 +40,24 @@ body {
   scrollbar-color: #4b5964 var(--app-bg);
 }
 
+@font-face {
+  font-family: Roboto;
+  font-weight: 400;
+  src: local("Segoe UI");
+}
+
+@font-face {
+  font-family: Roboto;
+  font-weight: 500 600;
+  src: local("Segoe UI Semibold");
+}
+
+@font-face {
+  font-family: Roboto;
+  font-weight: 700;
+  src: local("Segoe UI Bold");
+}
+
 app-root,
 .app-tabs,
 .mat-mdc-tab-body-wrapper,
@@ -152,7 +170,7 @@ mat-tab-header {
 }
 
 .mat-card,
-.mat-mdc-card {
+.mat-mdc-card.mat-mdc-card {
   max-width: 100%;
   color: var(--text);
   background: var(--surface-raised);
@@ -434,6 +452,42 @@ button,
   gap: 0.75rem;
   justify-content: flex-start;
   margin-top: 1rem;
+}
+
+.state-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  color: var(--muted);
+  font-size: 0.86rem;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.state-mark::before {
+  flex: none;
+  width: 0.42rem;
+  height: 0.42rem;
+  content: "";
+  background: currentColor;
+  transform: rotate(45deg);
+}
+
+.state-mark.good {
+  color: var(--success);
+}
+
+.state-mark.waiting {
+  color: var(--warning);
+}
+
+.state-mark.bad {
+  color: var(--danger);
+}
+
+.state-mark.info {
+  color: var(--accent);
 }
 
 .loading-text,

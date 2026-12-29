@@ -47,6 +47,18 @@ export interface LeagueProfileToolBridge {
   disconnectLcuEvents(): Promise<void>;
 }
 
+const REMOTE_CALL_PREFIX = /^Error invoking remote method '[^']*': /;
+
+export function withoutRemoteCallPrefix(error: unknown): Error {
+  const message = error instanceof Error ? error.message : String(error);
+  return new Error(message.replace(REMOTE_CALL_PREFIX, ''));
+}
+
+export function plainBridgeError(error: unknown): Error {
+  const {message} = withoutRemoteCallPrefix(error);
+  return new Error(message.replace(/^\w*Error: /, ''));
+}
+
 declare global {
   interface Window {
     leagueProfileTool?: LeagueProfileToolBridge;
@@ -69,7 +81,9 @@ export class ElectronService {
 
   public request(options: RequestOptions): Promise<string> {
     if (!this.bridge) return Promise.reject(new Error('Electron bridge is unavailable.'));
-    return this.bridge.request(options);
+    return this.bridge.request(options).catch(error => {
+      throw withoutRemoteCallPrefix(error);
+    });
   }
 
   public findLockfile(targetPaths: string[]): Promise<string> {
@@ -91,11 +105,11 @@ export class ElectronService {
 
   public setClientPath(clientPath: string): Promise<string> {
     if (!this.bridge) return Promise.reject(new Error('Electron bridge is unavailable.'));
-    return this.bridge.setClientPath(clientPath);
+    return this.withPlainErrors(this.bridge.setClientPath(clientPath));
   }
 
   public chooseClientPath(): Promise<string> {
-    return this.bridge ? this.bridge.chooseClientPath() : Promise.resolve('');
+    return this.bridge ? this.withPlainErrors(this.bridge.chooseClientPath()) : Promise.resolve('');
   }
 
   public writeClipboard(text: string): Promise<void> {
@@ -123,5 +137,11 @@ export class ElectronService {
 
   public disconnectLcuEvents(): Promise<void> {
     return this.bridge ? this.bridge.disconnectLcuEvents() : Promise.resolve();
+  }
+
+  private withPlainErrors<T>(result: Promise<T>): Promise<T> {
+    return result.catch(error => {
+      throw plainBridgeError(error);
+    });
   }
 }

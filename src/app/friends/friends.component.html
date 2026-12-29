@@ -24,7 +24,7 @@
           {{lobbyLink.generating ? 'Generating...' : 'Generate Link'}}
         </button>
         @if (lobbyLink.copiedAt) {
-          <span class="inline-status ok">Copied {{lobbyLink.copiedAt}}</span>
+          <span class="state-mark good">Copied {{lobbyLink.copiedAt}}</span>
         }
       </div>
       <p class="link-message">{{lobbyLink.message}}</p>
@@ -45,9 +45,9 @@
           {{refreshLoading ? 'Refreshing...' : 'Refresh'}}
         </button>
         @if (connected$ | async) {
-          <span class="inline-status ok">League Client connected</span>
+          <span class="state-mark good">League Client connected</span>
         } @else {
-          <span class="inline-status">Waiting for League Client</span>
+          <span class="state-mark waiting">Waiting for League Client</span>
         }
       </div>
     </form>
@@ -128,13 +128,13 @@
 
           <div class="badge-row">
             @if (friend.isLeagueFriend) {
-              <span class="badge league">League</span>
+              <span class="state-mark info">League</span>
             }
             @if (friend.isDiscordLinked) {
-              <span class="badge discord">Discord</span>
+              <span class="state-mark discord">Discord</span>
             }
             @if (friend.inCurrentLobby) {
-              <span class="badge lobby">In Lobby</span>
+              <span class="state-mark good">In Lobby</span>
             }
           </div>
 

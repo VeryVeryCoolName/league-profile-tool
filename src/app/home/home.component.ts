@@ -1,7 +1,7 @@
 import {Component, OnDestroy, OnInit, ChangeDetectionStrategy} from '@angular/core';
 import {ElectronService} from "../core/services";
 import {VersionService} from "../core/services/version/version.service";
-import {APP_VERSION_LABEL} from "../app-version";
+import {APP_VERSION, APP_VERSION_LABEL, compareVersions} from "../app-version";
 
 @Component({
     selector: 'app-home',
@@ -34,9 +34,9 @@ export class HomeComponent implements OnInit, OnDestroy {
     try {
       const newestVersion = await this.versionService.latestGithubVersion();
       this.newestVersion = this.formatVersion(newestVersion);
-      this.updateCheckStatus = this.newestVersion === this.currentVersion
-        ? 'You are up to date.'
-        : 'Update available on GitHub.';
+      const difference = compareVersions(newestVersion, APP_VERSION);
+      if (difference > 0) this.updateCheckStatus = 'Update available on GitHub.';
+      else this.updateCheckStatus = difference < 0 ? 'You are on a newer build.' : 'You are up to date.';
     } catch (error){
       this.newestVersion = 'Unavailable';
       this.updateCheckStatus = 'Could not check GitHub updates.';

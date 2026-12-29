@@ -14,7 +14,8 @@ Originally based on the project by [MManoah](https://github.com/MManoah/league-p
 ## Features
 
 - Custom profile icons
-- Custom profile backgrounds
+- Custom profile backgrounds, with animated previews
+- Hide your profile border (experimental: everywhere from summoner level 525, some ranked lobbies before that)
 - Chat and challenge rank customization
 - Custom status/presence editing
 - Live profile preview
@@ -29,15 +30,15 @@ Originally based on the project by [MManoah](https://github.com/MManoah/league-p
 
 Choose the version that fits your setup:
 
-# [Download the Installer](https://github.com/VeryVeryCoolName/league-profile-tool/releases/download/V3.7.1/League.Profile.Tool.Setup.3.7.1.exe)
-# [Download the 64-bit Portable ZIP](https://github.com/VeryVeryCoolName/league-profile-tool/releases/download/V3.7.1/LeagueProfileTool.zip)
+# [Download the Installer](https://github.com/VeryVeryCoolName/league-profile-tool/releases/download/V3.8.0/League.Profile.Tool.Setup.3.8.0.exe)
+# [Download the 64-bit Portable ZIP](https://github.com/VeryVeryCoolName/league-profile-tool/releases/download/V3.8.0/LeagueProfileTool.zip)
 
 Windows 10 or 11 (64-bit) is required. League of Legends itself no longer runs on 32-bit Windows, so 32-bit builds are no longer published.
 
 Setup:
 
 1. Make sure the League Client is already running.
-2. If you downloaded the installer, launch `League.Profile.Tool.Setup.3.7.1.exe` and follow the prompts.
+2. If you downloaded the installer, launch `League.Profile.Tool.Setup.3.8.0.exe` and follow the prompts.
 3. If you downloaded the portable ZIP, extract it somewhere on your computer and launch `League Profile Tool.exe`.
 4. If you downloaded the MSIX package, double-click it and choose Install.
 

@@ -4,6 +4,7 @@ import {catchError, forkJoin, map, Observable, of, shareReplay, switchMap, tap, 
 import {timeout} from 'rxjs/operators';
 import {CLASSIC_DATA_BRANCHES, isClassicChampionKey} from '../../classic';
 import {CN_EXCLUSIVE_SUMMONER_ICONS, CN_ICON_BRANCH, isCnExclusiveIconId} from '../../cn-icons';
+import {AnimatedSkinVideos, animatedSkinVideos, SkinCatalog} from '../../animated-skins';
 import {COMMUNITY_DRAGON_BRANCHES, COMMUNITY_DRAGON_LIVE_BRANCH, communityDragonUrl} from '../../community-dragon';
 
 export interface ChampionManifest {
@@ -34,7 +35,8 @@ export class ChampionService {
   private readonly profileIconRequests = new Map<string, Observable<any[]>>();
   private profileIconCatalogRequest: Observable<any[]> | null = null;
   private readonly communityDragonChampionRequests = new Map<number, Observable<any>>();
-  private skinCatalogRequest: Observable<Record<string, any>> | null = null;
+  private skinCatalogRequest: Observable<SkinCatalog> | null = null;
+  private animatedSkinsRequest: Observable<Map<number, AnimatedSkinVideos>> | null = null;
   private classicChampionDataRequest: Observable<ClassicChampionData> | null = null;
   private readonly classicChampionDetailRequests = new Map<number, Observable<ClassicChampionDetail>>();
 
@@ -67,11 +69,21 @@ export class ChampionService {
     return this.skinRequests.get(key);
   }
 
-  getSkinCatalog(): Observable<Record<string, any>> {
+  getAnimatedSkins(): Observable<Map<number, AnimatedSkinVideos>> {
+    if (!this.animatedSkinsRequest) {
+      this.animatedSkinsRequest = this.getSkinCatalog().pipe(
+        map(animatedSkinVideos),
+        shareReplay({bufferSize: 1, refCount: false})
+      );
+    }
+    return this.animatedSkinsRequest;
+  }
+
+  getSkinCatalog(): Observable<SkinCatalog> {
     if (!this.skinCatalogRequest) {
       this.skinCatalogRequest = this.http
-        .get<Record<string, any>>(communityDragonUrl('latest', 'v1/skins.json'))
-        .pipe(timeout(5000))
+        .get<SkinCatalog>(communityDragonUrl('latest', 'v1/skins.json'))
+        .pipe(timeout(20000))
         .pipe(shareReplay({bufferSize: 1, refCount: false}));
     }
     return this.skinCatalogRequest;
@@ -95,14 +107,20 @@ export class ChampionService {
 
   getProfileIcons(version: string): Observable<any[]> {
     if (!this.profileIconRequests.has(version)) {
-      this.profileIconRequests.set(version, this.http
-        .get<{data?: Record<string, any>}>(`https://ddragon.leagueoflegends.com/cdn/${version}/data/en_US/profileicon.json`)
+      this.profileIconRequests.set(version, forkJoin([
+        this.http
+          .get<{data?: Record<string, any>}>(`https://ddragon.leagueoflegends.com/cdn/${version}/data/en_US/profileicon.json`)
+          .pipe(timeout(8000)),
+        this.getSummonerIcons().pipe(catchError(() => of([])))
+      ])
         .pipe(
-          timeout(8000),
-          map(payload => {
+          map(([payload, namedIcons]) => {
+            if (!namedIcons.length) this.profileIconRequests.delete(version);
+            const titles = new Map<number, string>([...namedIcons, ...CN_EXCLUSIVE_SUMMONER_ICONS]
+              .map(icon => [Number(icon.id), String(icon.title || '').trim()]));
             const icons = Object.values(payload && payload.data || {}).map(icon => ({
               id: Number(icon.id),
-              title: String(icon.title || icon.name || `Icon ${icon.id}`),
+              title: titles.get(Number(icon.id)) || `Icon ${icon.id}`,
               branch: 'ddragon',
               cnExclusive: isCnExclusiveIconId(Number(icon.id))
             })).filter(icon => Number.isFinite(icon.id));
@@ -194,6 +212,7 @@ export class ChampionService {
         COMMUNITY_DRAGON_BRANCHES.map(branch => this.getSummonerIcons(branch).pipe(catchError(() => of([]))))
       ).pipe(
         map(iconsByBranch => {
+          if (iconsByBranch.every(icons => !icons || !icons.length)) throw new Error('Summoner icons are unavailable.');
           const seen = new Set<number>();
           const merged: any[] = [];
           iconsByBranch.forEach((icons, index) => {

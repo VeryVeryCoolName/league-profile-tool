@@ -12,6 +12,12 @@ interface PresencePatch {
   lol?: Record<string, unknown>;
 }
 
+interface StoredOriginalPresence {
+  session: string;
+  puuid: string;
+  presence: PresencePatch;
+}
+
 export interface PresenceAutomationState {
   originalCaptured: boolean;
   restoring: boolean;
@@ -37,6 +43,9 @@ export class PresenceAutomationService implements OnDestroy {
   };
 
   private readonly persistentInvisibleStorageKey = 'league-profile-tool:persistent-invisible';
+  private readonly originalPresenceStorageKey = 'league-profile-tool:original-presence';
+  private readonly persistentInvisibleCooldownMs = 4500;
+  private readonly autoReapplyCooldownMs = 2500;
   private readonly stateSubject = new BehaviorSubject<PresenceAutomationState>({...this.defaultState});
   private connectorSubscription: Subscription;
   private eventSubscription: Subscription;
@@ -46,6 +55,10 @@ export class PresenceAutomationService implements OnDestroy {
   private challengeRankPatch: PresencePatch = null;
   private persistentInvisiblePatch: PresencePatch = null;
   private persistentInvisibleTimer: ReturnType<typeof setTimeout> | null = null;
+  private autoReapplyTimer: ReturnType<typeof setTimeout> | null = null;
+  private reapplyInFlight = false;
+  private accountPuuid = '';
+  private editedThisSession = false;
   private lastReapplyAt = 0;
   private statusMessageFightCount = 0;
   private autoReapplySuppressedUntil = 0;
@@ -63,10 +76,13 @@ export class PresenceAutomationService implements OnDestroy {
     this.loadPersistentInvisiblePreference();
     this.connectorSubscription = this.connector.ready$.subscribe(ready => {
       if (ready) {
-        this.captureOriginalPresence();
+        void this.readPresence().then(current => this.observePresence(current));
         this.schedulePersistentInvisibleReapply();
+        return;
       }
-      if (!ready) this.resetRuntimeState('LCU disconnected');
+      this.clearPersistentInvisibleTimer();
+      this.clearAutoReapplyTimer();
+      this.resetRuntimeState('LCU disconnected');
     });
     this.eventSubscription = this.lcuEventsService.events$.subscribe(event => this.handleEvent(event));
   }
@@ -75,11 +91,13 @@ export class PresenceAutomationService implements OnDestroy {
     this.connectorSubscription.unsubscribe();
     this.eventSubscription.unsubscribe();
     this.clearPersistentInvisibleTimer();
+    this.clearAutoReapplyTimer();
   }
 
   public recordStatusPreset(patch: PresencePatch): void {
     this.statusPatch = this.mergePatches(this.statusPatch, patch);
     this.statusMessageFightCount = 0;
+    this.editedThisSession = true;
     this.markAction('Status preset captured');
   }
 
@@ -96,6 +114,7 @@ export class PresenceAutomationService implements OnDestroy {
         rankedLeagueDivision: division
       };
     this.chatRankPatch = this.mergePatches(this.chatRankPatch, {lol});
+    this.editedThisSession = true;
     this.markAction('Chat rank preset captured');
   }
 
@@ -106,6 +125,7 @@ export class PresenceAutomationService implements OnDestroy {
         challengePoints: String(points)
       }
     };
+    this.editedThisSession = true;
     this.markAction('Challenge rank preset captured');
   }
 
@@ -144,47 +164,79 @@ export class PresenceAutomationService implements OnDestroy {
   }
 
   public async restoreOriginalPresence(): Promise<string> {
-    if (!this.originalPresence) {
-      await this.captureOriginalPresence();
-      if (!this.originalPresence) return 'Original presence is not available yet.';
-    }
+    if (!this.originalPresence) this.observePresence(await this.readPresence());
+    if (!this.originalPresence) return 'Original presence is not available yet.';
 
+    const patch = {...this.originalPresence};
+    if (patch.availability === 'dnd') patch.availability = 'chat';
+    if (this.persistentInvisiblePatch) delete patch.availability;
+
+    this.clearAutoReapplyTimer();
+    this.suspendAutoReapply();
     this.patchState({restoring: true});
-    const response = await this.writePresence(this.originalPresence);
+    const response = await this.writePresence(patch);
     this.patchState({restoring: false});
     if (response === 'Success') {
+      this.clearPresets();
       this.identityPreviewService.clearChallengeSpoof();
       this.markAction('Original identity restored');
     }
     return response;
   }
 
-  private async captureOriginalPresence() {
-    const response = await this.lcuConnectionService.requestCustomAPI({}, 'GET', '/lol-chat/v1/me');
-    const current = this.parseResponse(response);
-    if (!current) return;
+  private async readPresence(): Promise<any> {
+    return this.parseResponse(await this.lcuConnectionService.requestCustomAPI({}, 'GET', '/lol-chat/v1/me'));
+  }
 
-    const lol = current.lol || {};
-    this.originalPresence = {
-      availability: current.availability,
-      statusMessage: current.statusMessage,
-      lol: {
-        rankedLeagueQueue: lol.rankedLeagueQueue,
-        rankedLeagueTier: lol.rankedLeagueTier,
-        rankedLeagueDivision: lol.rankedLeagueDivision,
-        classicRankedLeagueQueue: lol.classicRankedLeagueQueue,
-        classicRankedLeagueTier: lol.classicRankedLeagueTier,
-        classicRankedLeagueDivision: lol.classicRankedLeagueDivision,
-        challengeCrystalLevel: lol.challengeCrystalLevel,
-        challengePoints: lol.challengePoints
-      }
-    };
+  private observePresence(current: any): void {
+    if (!this.isCompletePresence(current)) return;
+
+    const puuid = String(current.puuid);
+    if (this.accountPuuid && this.accountPuuid !== puuid) this.clearPresets();
+    const adopted = !this.accountPuuid;
+    this.accountPuuid = puuid;
+    if (adopted && this.persistentInvisiblePatch) this.savePersistentInvisiblePreference(this.persistentInvisiblePatch);
+    if (this.editedThisSession || this.originalPresence?.lol?.rankedLeagueTier !== undefined) return;
+
+    const session = this.connector.connector?.url || '';
+    const stored = this.loadOriginalPresence(session, puuid);
+    if (stored) {
+      this.originalPresence = stored;
+    } else {
+      const lol = current.lol;
+      this.originalPresence = {
+        availability: current.availability,
+        statusMessage: current.statusMessage,
+        lol: {
+          rankedLeagueQueue: lol.rankedLeagueQueue,
+          rankedLeagueTier: lol.rankedLeagueTier,
+          rankedLeagueDivision: lol.rankedLeagueDivision,
+          classicRankedLeagueQueue: lol.classicRankedLeagueQueue,
+          classicRankedLeagueTier: lol.classicRankedLeagueTier,
+          classicRankedLeagueDivision: lol.classicRankedLeagueDivision,
+          challengeCrystalLevel: lol.challengeCrystalLevel,
+          challengePoints: lol.challengePoints
+        }
+      };
+      if (lol.rankedLeagueTier !== undefined) this.saveOriginalPresence(session, puuid, this.originalPresence);
+    }
+    if (this.stateSubject.value.originalCaptured) return;
     this.patchState({originalCaptured: true});
     this.markAction('Original identity captured');
   }
 
+  private clearPresets(): void {
+    this.statusPatch = null;
+    this.chatRankPatch = null;
+    this.challengeRankPatch = null;
+    if (!this.persistentInvisiblePatch) return;
+    this.persistentInvisiblePatch = {availability: 'offline'};
+    this.savePersistentInvisiblePreference(this.persistentInvisiblePatch);
+  }
+
   private handleEvent(event: LcuJsonApiEvent) {
     if (!event || !event.uri) return;
+    if (event.uri === '/lol-chat/v1/me') this.observePresence(event.data);
 
     if (this.shouldWatchForPersistentInvisible(event.uri)) {
       this.schedulePersistentInvisibleReapply(event);
@@ -197,33 +249,37 @@ export class PresenceAutomationService implements OnDestroy {
 
   private schedulePersistentInvisibleReapply(event?: LcuJsonApiEvent): void {
     if (!this.persistentInvisiblePatch) return;
-    if (this.isPersistentInvisibleSuppressed()) return;
     if (event && event.uri === '/lol-chat/v1/me' && this.matchesPatch(event.data, this.persistentInvisiblePatch)) return;
 
     this.clearPersistentInvisibleTimer();
+    const now = Date.now();
+    const delay = Math.max(
+      900,
+      this.persistentInvisibleSuppressedUntil - now,
+      this.lastPersistentInvisibleAttemptAt + this.persistentInvisibleCooldownMs - now
+    );
     this.persistentInvisibleTimer = setTimeout(() => {
       this.persistentInvisibleTimer = null;
-      void this.reapplyPersistentInvisibleIfNeeded(event);
-    }, 900);
+      void this.reapplyPersistentInvisibleIfNeeded();
+    }, delay);
   }
 
-  private async reapplyPersistentInvisibleIfNeeded(event?: LcuJsonApiEvent): Promise<void> {
+  private async reapplyPersistentInvisibleIfNeeded(): Promise<void> {
     if (!this.persistentInvisiblePatch) return;
-    if (this.isPersistentInvisibleSuppressed()) return;
-
-    const now = Date.now();
-    if (now - this.lastPersistentInvisibleAttemptAt < 4500) return;
-    this.lastPersistentInvisibleAttemptAt = now;
-
-    let current = event && event.uri === '/lol-chat/v1/me' ? event.data : null;
-    if (!this.hasAvailability(current)) {
-      const response = await this.lcuConnectionService.requestCustomAPI({}, 'GET', '/lol-chat/v1/me');
-      current = this.parseResponse(response);
+    if (this.isPersistentInvisibleSuppressed()) {
+      this.schedulePersistentInvisibleReapply();
+      return;
     }
-    if (!current) return;
+
+    const current = await this.readPresence();
+    if (!this.isCompletePresence(current)) return;
+    this.observePresence(current);
+    if (!this.persistentInvisiblePatch) return;
     const drifted = this.diffPresencePatch(current, this.persistentInvisiblePatch);
     if (!drifted) return;
 
+    this.lastPersistentInvisibleAttemptAt = Date.now();
+    this.editedThisSession = true;
     const response = await this.writePresence(drifted);
     if (response === 'Success') {
       this.persistentInvisibleSuppressedUntil = Date.now() + 2500;
@@ -233,32 +289,54 @@ export class PresenceAutomationService implements OnDestroy {
     }
   }
 
-  private reapplyAfterRefresh(event?: LcuJsonApiEvent) {
+  private reapplyAfterRefresh(event?: LcuJsonApiEvent): void {
     if (!this.stateSubject.value.autoReapply) return;
-    if (this.isAutoReapplySuppressed()) return;
-    const patch = this.mergePatches(this.statusPatch, this.chatRankPatch, this.challengeRankPatch);
+    const patch = this.presetPatch();
     if (!patch) return;
     if (event && event.uri === '/lol-chat/v1/me' && this.matchesPatch(event.data, patch)) return;
-    const now = Date.now();
-    if (now - this.lastReapplyAt < 2500) return;
-    this.lastReapplyAt = now;
 
-    void this.reapplyDriftedFields(patch, event, 'Reapplied changes after client refresh');
+    const now = Date.now();
+    const wait = Math.max(
+      this.autoReapplySuppressedUntil - now,
+      this.lastReapplyAt + this.autoReapplyCooldownMs - now,
+      this.reapplyInFlight ? this.autoReapplyCooldownMs : 0
+    );
+    this.clearAutoReapplyTimer();
+    if (wait > 0) {
+      this.autoReapplyTimer = setTimeout(() => {
+        this.autoReapplyTimer = null;
+        this.reapplyAfterRefresh();
+      }, wait);
+      return;
+    }
+
+    void this.reapplyDriftedFields();
   }
 
-  private async reapplyDriftedFields(patch: PresencePatch, event: LcuJsonApiEvent | null, action: string): Promise<void> {
-    let current = event && event.uri === '/lol-chat/v1/me' && this.hasAvailability(event.data) ? event.data : null;
-    if (!current) {
-      const response = await this.lcuConnectionService.requestCustomAPI({}, 'GET', '/lol-chat/v1/me');
-      current = this.parseResponse(response);
+  private async reapplyDriftedFields(): Promise<void> {
+    this.reapplyInFlight = true;
+    try {
+      const current = await this.readPresence();
+      if (!this.isCompletePresence(current)) return;
+      this.observePresence(current);
+      if (!this.stateSubject.value.autoReapply || this.isAutoReapplySuppressed()) return;
+
+      const patch = this.presetPatch();
+      if (!patch) return;
+      const drifted = this.applyStatusFightGuard(this.diffPresencePatch(current, patch));
+      if (!drifted) return;
+
+      this.lastReapplyAt = Date.now();
+      this.editedThisSession = true;
+      const response = await this.writePresence(drifted);
+      if (response === 'Success') this.markAction('Reapplied changes after client refresh');
+    } finally {
+      this.reapplyInFlight = false;
     }
-    if (!current || this.isAutoReapplySuppressed()) return;
+  }
 
-    const drifted = this.applyStatusFightGuard(this.diffPresencePatch(current, patch));
-    if (!drifted) return;
-
-    const response = await this.writePresence(drifted);
-    if (response === 'Success') this.markAction(action);
+  private presetPatch(): PresencePatch {
+    return this.mergePatches(this.statusPatch, this.chatRankPatch, this.challengeRankPatch);
   }
 
   private diffPresencePatch(current: any, patch: PresencePatch): PresencePatch {
@@ -360,6 +438,7 @@ export class PresenceAutomationService implements OnDestroy {
 
   private resetRuntimeState(message: string) {
     this.originalPresence = null;
+    this.editedThisSession = false;
     this.patchState({
       originalCaptured: false,
       lastAction: message,
@@ -409,8 +488,26 @@ export class PresenceAutomationService implements OnDestroy {
       || uri.indexOf('/lol-champ-select/') === 0;
   }
 
-  private hasAvailability(value: any): boolean {
-    return !!(value && typeof value === 'object' && value.availability !== undefined);
+  private isCompletePresence(value: any): boolean {
+    return !!(value && typeof value === 'object' && value.puuid && value.availability
+      && value.lol && typeof value.lol === 'object' && Object.keys(value.lol).length > 0);
+  }
+
+  private loadOriginalPresence(session: string, puuid: string): PresencePatch | null {
+    try {
+      const stored = JSON.parse(localStorage.getItem(`${this.originalPresenceStorageKey}:${puuid}`) || 'null') as StoredOriginalPresence | null;
+      return session && stored && stored.session === session && stored.puuid === puuid ? stored.presence : null;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  private saveOriginalPresence(session: string, puuid: string, presence: PresencePatch): void {
+    if (!session) return;
+    try {
+      localStorage.setItem(`${this.originalPresenceStorageKey}:${puuid}`, JSON.stringify({session, puuid, presence}));
+    } catch (error) {
+    }
   }
 
   private loadPersistentInvisiblePreference(): void {
@@ -420,6 +517,7 @@ export class PresenceAutomationService implements OnDestroy {
       const parsed = JSON.parse(raw);
       if (!parsed || !parsed.enabled || !parsed.patch) return;
       const patch = this.normalizePersistentInvisiblePatch(parsed.patch);
+      this.accountPuuid = String(parsed.puuid || '');
       this.persistentInvisiblePatch = patch;
       this.patchState({
         persistentInvisible: true,
@@ -432,7 +530,7 @@ export class PresenceAutomationService implements OnDestroy {
 
   private savePersistentInvisiblePreference(patch: PresencePatch): void {
     try {
-      localStorage.setItem(this.persistentInvisibleStorageKey, JSON.stringify({enabled: true, patch}));
+      localStorage.setItem(this.persistentInvisibleStorageKey, JSON.stringify({enabled: true, patch, puuid: this.accountPuuid}));
     } catch (error) {
     }
   }
@@ -442,6 +540,12 @@ export class PresenceAutomationService implements OnDestroy {
       localStorage.removeItem(this.persistentInvisibleStorageKey);
     } catch (error) {
     }
+  }
+
+  private clearAutoReapplyTimer(): void {
+    if (this.autoReapplyTimer === null) return;
+    clearTimeout(this.autoReapplyTimer);
+    this.autoReapplyTimer = null;
   }
 
   private clearPersistentInvisibleTimer(): void {

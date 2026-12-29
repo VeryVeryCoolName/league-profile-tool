@@ -45,6 +45,9 @@
                 <span class="image-placeholder"></span>
               }
               <img [class.loaded]="bonus.loaded" [src]="bonus.src" [alt]="bonus.title" loading="lazy" decoding="async" (load)="onImageLoad(bonus)" (error)="onImageError($event, bonus)"/>
+              @if (bonus.loaded && bonus.videoUrl && !bonus.videoFailed) {
+                <video class="tile-video" [appLoopVideo]="bonus.videoUrl" [class.playing]="bonus.videoPlaying" (playing)="bonus.videoPlaying = true" (error)="bonus.videoFailed = true"></video>
+              }
               <span class="skin-name bonus-name">{{bonus.title}}</span>
             </button>
           }
@@ -79,6 +82,12 @@
   }
   @if (showingSkins) {
     <div class="asset-grid skin-grid">
+      @if (skinsError) {
+        <p class="loading-text" role="alert">{{skinsError}}</p>
+      }
+      @if (skinsLoading && !skinsImages.length) {
+        <p class="loading-text">Loading backgrounds...</p>
+      }
       @for (skin of skinsImages; track trackBySkin($index, skin)) {
         <span class="championSkin">
           @if (!skin.broken) {
@@ -91,6 +100,9 @@
               [attr.title]="skin.name"
               (click)="setBackground(skin.alt)">
               <img class="skinSplash" [class.loaded]="skin.loaded" [src]="skin.src" [alt]="skin.name" loading="eager" decoding="async" (load)="onImageLoad(skin)" (error)="onImageError($event, skin)"/>
+              @if (skinVideoUrl(skin.alt) && !skin.videoFailed) {
+                <video class="tile-video" [appLoopVideo]="skinVideoUrl(skin.alt)" [class.playing]="skin.videoPlaying" (playing)="skin.videoPlaying = true" (error)="skin.videoFailed = true"></video>
+              }
               <span class="skin-name">{{skin.name}}</span>
             </button>
           }

@@ -1,4 +1,3 @@
-import 'zone.js';
 import { enableProdMode, provideZoneChangeDetection } from '@angular/core';
 import { platformBrowser } from '@angular/platform-browser';
 

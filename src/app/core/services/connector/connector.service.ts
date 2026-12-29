@@ -169,6 +169,10 @@ export class ConnectorService implements OnDestroy {
     this.readySubject.next(ready);
   }
 
+  public connectionLost(): void {
+    this.setReady(false);
+  }
+
   public isReady(): boolean {
     return this.ready;
   }

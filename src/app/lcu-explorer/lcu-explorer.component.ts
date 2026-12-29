@@ -221,7 +221,7 @@ export class LcuExplorerComponent implements OnDestroy {
 
   public copyResponse(endpoint: LcuEndpoint): void {
     const state = this.ensureState(endpoint.path);
-    const text = state.formattedResponse || state.rawResponse;
+    const text = state.formattedResponse;
     if (!text) return;
 
     this.copyText(text)
@@ -375,9 +375,9 @@ export class LcuExplorerComponent implements OnDestroy {
 
   private formatResponse(response: any, parsed = this.parseResponse(response)): string {
     if (parsed !== null) {
-      return JSON.stringify(parsed, null, 2);
+      return JSON.stringify(this.redactForExport(parsed), null, 2);
     }
-    return this.rawString(response);
+    return String(this.redactForExport(this.rawString(response)));
   }
 
   private statusFor(response: any, parsed: any): EndpointStatus {

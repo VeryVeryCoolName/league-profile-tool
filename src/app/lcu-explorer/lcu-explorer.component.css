@@ -149,36 +149,18 @@ h2 {
   color: #fff;
 }
 
-.status {
-  min-width: 6.25rem;
-  padding: 0.2rem 0.5rem;
-  border-radius: 999px;
-  text-align: center;
-  font-size: 0.78rem;
-  font-weight: 700;
-  color: #111;
-  background: #aaa;
+.state-mark.ok {
+  color: var(--success);
 }
 
-.status.idle,
-.status.loading {
-  color: #fff;
-  background: #666;
+.state-mark.empty {
+  color: var(--warning);
 }
 
-.status.ok {
-  background: #78d176;
-}
-
-.status.empty {
-  background: #c9c9c9;
-}
-
-.status.not-found,
-.status.unauthorized,
-.status.error {
-  color: #fff;
-  background: #b84b4b;
+.state-mark.not-found,
+.state-mark.unauthorized,
+.state-mark.error {
+  color: var(--danger);
 }
 
 .endpoint-notes {

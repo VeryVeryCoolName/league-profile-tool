@@ -1,5 +1,6 @@
 import {Injectable} from '@angular/core';
 import {Observable, Subject} from 'rxjs';
+import {ConnectorService} from '../connector/connector.service';
 import {LCUConnectionService} from '../lcuconnection/lcuconnection.service';
 import {IdentityPreviewService} from '../identity-preview/identity-preview.service';
 
@@ -17,6 +18,7 @@ export interface IconApplyOutcome {
   account: IconUpdateResult;
   chat: IconUpdateResult;
   applied: boolean;
+  puuid: string;
 }
 
 @Injectable({
@@ -32,8 +34,16 @@ export class ProfileIconService {
 
   constructor(
     private lcuConnectionService: LCUConnectionService,
-    private identityPreviewService: IdentityPreviewService
-  ) { }
+    private identityPreviewService: IdentityPreviewService,
+    connector: ConnectorService
+  ) {
+    connector.ready$.subscribe(ready => {
+      if (ready) return;
+      this.ownedIconIdsPromise = null;
+      this.ownedIconIdsValue = null;
+      this.ownedInventoryLoaded = false;
+    });
+  }
 
   public get inventoryLoaded(): boolean {
     return this.ownedInventoryLoaded;
@@ -45,7 +55,8 @@ export class ProfileIconService {
 
   public loadOwnedIconIds(): Promise<Set<number> | null> {
     if (this.ownedIconIdsPromise === null) {
-      this.ownedIconIdsPromise = this.fetchOwnedIconInventory().then(ownedIconIds => {
+      const request = this.fetchOwnedIconInventory().then(ownedIconIds => {
+        if (this.ownedIconIdsPromise !== request) return ownedIconIds;
         if (ownedIconIds === null) {
           this.ownedIconIdsPromise = null;
           return null;
@@ -55,9 +66,10 @@ export class ProfileIconService {
         return ownedIconIds;
       }).catch(error => {
         console.error('[LCU] failed to load owned icon inventory', error);
-        this.ownedIconIdsPromise = null;
+        if (this.ownedIconIdsPromise === request) this.ownedIconIdsPromise = null;
         return null;
       });
+      this.ownedIconIdsPromise = request;
     }
     return this.ownedIconIdsPromise;
   }
@@ -70,7 +82,8 @@ export class ProfileIconService {
   public async applyIcon(iconId: number): Promise<IconApplyOutcome> {
     const account = await this.setAccountProfileIcon(iconId);
     const chat = await this.setSocialProfileIcon(iconId);
-    const outcome: IconApplyOutcome = {iconId, account, chat, applied: chat.success};
+    const puuid = chat.success ? (await this.readCurrentIconIds()).puuid : '';
+    const outcome: IconApplyOutcome = {iconId, account, chat, applied: chat.success, puuid};
 
     if (chat.success) {
       this.identityPreviewService.applyProfileIcon(iconId);
@@ -122,7 +135,7 @@ export class ProfileIconService {
     };
   }
 
-  public async readCurrentIconIds(): Promise<{accountIconId: number | null; chatIconId: number | null}> {
+  public async readCurrentIconIds(): Promise<{accountIconId: number | null; chatIconId: number | null; puuid: string}> {
     const [summonerResponse, chatResponse] = await Promise.all([
       this.lcuConnectionService.requestCustomAPI({}, 'GET', '/lol-summoner/v1/current-summoner'),
       this.lcuConnectionService.requestCustomAPI({}, 'GET', '/lol-chat/v1/me')
@@ -131,7 +144,8 @@ export class ProfileIconService {
     const chat = this.parseResponse(chatResponse);
     return {
       accountIconId: this.numberOrNull(summoner && summoner.profileIconId),
-      chatIconId: this.numberOrNull(chat && chat.icon)
+      chatIconId: this.numberOrNull(chat && chat.icon),
+      puuid: String(summoner && summoner.puuid || chat && chat.puuid || '')
     };
   }
 

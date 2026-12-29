@@ -291,7 +291,7 @@ export class FriendsComponent implements OnDestroy {
         'POST',
         '/lol-lobby/v2/lobby/invitations'
       );
-      if (this.responseContainsError(response)) {
+      if (this.responseContainsError(response) || this.inviteWasRejected(response)) {
         this.actionError = this.inviteErrorMessage(friend, response);
       } else {
         this.actionMessage = 'Invite sent to ' + friend.displayName + '.';
@@ -381,7 +381,6 @@ export class FriendsComponent implements OnDestroy {
       if (!result) {
         this.patchLobbyLink({
           message: 'Could not generate lobby link.',
-          activityId: activityIds[0] || '',
           generating: false
         });
         return;
@@ -426,13 +425,12 @@ export class FriendsComponent implements OnDestroy {
 
   private async fetchValue(path: string): Promise<RequestResult> {
     const response = await this.lcuConnectionService.requestCustomAPI({}, 'GET', path);
-    const parsed = this.parseResponse(response);
-    const raw = this.rawString(response);
-    const ok = !this.responseContainsError(response) && !/^404\b|LOBBY_NOT_FOUND|RESOURCE_NOT_FOUND|not found|Invalid URI format/i.test(raw);
+    const parsed = this.parseJson(response);
+    const ok = parsed !== undefined && !this.isErrorPayload(parsed);
 
     return {
       ok,
-      value: ok ? parsed === null ? raw : parsed : null,
+      value: ok ? parsed : null,
       message: ok ? '' : this.summarizeResponse(response)
     };
   }
@@ -474,7 +472,7 @@ export class FriendsComponent implements OnDestroy {
 
   private updateLobbyLinkMessage(): void {
     if (!this.lobbyState.active) {
-      this.patchLobbyLink({message: 'Create a lobby first.'});
+      this.patchLobbyLink({message: 'Create a lobby first.', activityId: ''});
       return;
     }
 
@@ -497,6 +495,10 @@ export class FriendsComponent implements OnDestroy {
 
   private handleLcuEvent(event: LcuJsonApiEvent): void {
     const uri = String(event && event.uri || '');
+    if (uri === '/lol-chat/v1/session' && event.data && event.data.sessionState === 'loaded' && this.friends.length === 0) {
+      void this.refreshAll();
+      return;
+    }
     if (uri.indexOf('/lol-lobby/') === 0 || uri === '/lol-gameflow/v1/gameflow-phase') {
       this.scheduleLobbyRefresh();
     }
@@ -569,7 +571,7 @@ export class FriendsComponent implements OnDestroy {
     const profileIconId = Number(friend && (friend.icon || friend.profileIconId || friend.summonerIcon));
     const friendId = this.valueToString(friend && friend.id);
     const puuid = this.valueToString(friend && friend.puuid);
-    const summonerId = this.valueToString(friend && friend.summonerId);
+    const summonerId = Number(friend && friend.summonerId) > 0 ? String(friend.summonerId) : '';
     const groupId = this.valueToString(friend && (friend.displayGroupId || friend.groupId));
 
     return {
@@ -990,6 +992,7 @@ export class FriendsComponent implements OnDestroy {
   }
 
   private extractJoinCode(response: any): string {
+    if (this.responseContainsError(response)) return '';
     const parsed = this.parseResponse(response);
     if (typeof parsed === 'string') return this.cleanJoinCode(parsed);
     if (parsed && typeof parsed === 'object') {
@@ -1062,14 +1065,28 @@ export class FriendsComponent implements OnDestroy {
 
   private responseContainsError(response: any): boolean {
     if (response === undefined || response === null) return false;
-    const parsed = this.parseResponse(response);
-    if (parsed && typeof parsed === 'object') {
-      const httpStatus = Number(parsed.httpStatus);
-      if (!isNaN(httpStatus) && httpStatus >= 400) return true;
-      if (parsed.errorCode || parsed.error) return true;
+    const parsed = this.parseJson(response);
+    if (parsed !== undefined) return this.isErrorPayload(parsed);
+    return /failed|error|unauthorized|forbidden|invalid|not ready|timed out/i.test(this.rawString(response));
+  }
+
+  private inviteWasRejected(response: any): boolean {
+    const invitations = this.parseJson(response);
+    return Array.isArray(invitations) && invitations.some(invitation => invitation && invitation.state === 'Error');
+  }
+
+  private parseJson(response: any): any {
+    if (typeof response !== 'string') return response;
+    try {
+      return JSON.parse(response);
+    } catch (error) {
+      return undefined;
     }
-    const raw = this.rawString(response);
-    return /failed|error|unauthorized|forbidden|invalid/i.test(raw);
+  }
+
+  private isErrorPayload(payload: any): boolean {
+    if (!payload || typeof payload !== 'object') return false;
+    return Number(payload.httpStatus) >= 400 || !!payload.errorCode || !!payload.error;
   }
 
   private summarizeResponse(response: any): string {

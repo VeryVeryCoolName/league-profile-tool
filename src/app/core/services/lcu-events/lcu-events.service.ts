@@ -100,6 +100,7 @@ export class LcuEventsService implements OnDestroy {
       this.clearReconnectTimer();
       return;
     }
+    if (/ECONNREFUSED/.test(state.message)) this.connector.connectionLost();
     if (!this.manuallyClosed && this.connector.isReady()) this.scheduleReconnect();
   }
 

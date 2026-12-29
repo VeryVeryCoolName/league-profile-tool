@@ -217,6 +217,26 @@ img {
   transform: translateY(0);
 }
 
+.tile-video {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 200ms ease-in, transform 180ms ease;
+  pointer-events: none;
+}
+
+.tile-video.playing {
+  opacity: 1;
+}
+
+.image-button:hover .tile-video {
+  transform: scale(1.025);
+}
+
 .image-placeholder {
   position: absolute;
   inset: 1px;
@@ -252,6 +272,7 @@ img {
 
   .image-button,
   .skin-button img,
+  .tile-video,
   .skin-name {
     transition: none;
   }

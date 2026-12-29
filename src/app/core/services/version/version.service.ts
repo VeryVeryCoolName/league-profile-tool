@@ -19,7 +19,7 @@ export class VersionService {
   private readonly dataDragonVersionCacheKey = 'league-profile-tool.data-dragon-version';
   private readonly dataDragonVersions = this.http
     .get<string[]>('https://ddragon.leagueoflegends.com/api/versions.json')
-    .pipe(timeout(8000), catchError(() => of(this.cachedDataDragonVersion())))
+    .pipe(timeout(8000))
     .pipe(tap(versions => {
       if (versions.length) {
         try { localStorage.setItem(this.dataDragonVersionCacheKey, versions[0]); } catch {}
@@ -32,7 +32,7 @@ export class VersionService {
   }
 
   apiVersion(): Observable<string[]> {
-    return this.dataDragonVersions;
+    return this.dataDragonVersions.pipe(catchError(() => of(this.cachedDataDragonVersion())));
   }
 
   private cachedDataDragonVersion(): string[] {

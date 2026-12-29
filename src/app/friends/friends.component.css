@@ -120,9 +120,10 @@
 .segmented {
   display: inline-flex;
   flex-wrap: wrap;
+  gap: 0.15rem;
   padding: 0.2rem;
   border: 1px solid var(--line-strong);
-  border-radius: 999px;
+  border-radius: 7px;
   background: var(--surface-soft);
 }
 
@@ -133,7 +134,7 @@
   min-height: 2.1rem;
   padding: 0 0.85rem;
   border: 0;
-  border-radius: 999px;
+  border-radius: 5px;
   background: transparent;
   color: var(--muted);
   font-size: 0.85rem;
@@ -164,7 +165,7 @@
   min-height: 2.25rem;
   padding: 0 0.85rem;
   border: 1px solid var(--line-strong);
-  border-radius: 999px;
+  border-radius: 7px;
   background: var(--surface-soft);
   color: var(--muted);
   font-size: 0.85rem;
@@ -193,24 +194,15 @@
 
 .segment .count,
 .refine-toggle .count {
-  display: inline-flex;
-  min-width: 1.4rem;
-  justify-content: center;
-  padding: 0.02rem 0.4rem;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.24);
-  font-size: 0.72rem;
-  font-weight: 800;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  opacity: 0.66;
 }
 
-.segment.active .count {
-  background: rgba(255, 255, 255, 0.16);
-  color: #ffffff;
-}
-
+.segment.active .count,
 .refine-toggle.active .count {
-  background: rgba(105, 189, 245, 0.24);
-  color: #ffffff;
+  opacity: 0.85;
 }
 
 .loading-text,
@@ -370,38 +362,9 @@
 .badge-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.45rem;
+  gap: 0.35rem 1rem;
   align-content: start;
   min-height: 1.55rem;
-}
-
-.badge {
-  display: inline-flex;
-  align-items: center;
-  min-height: 1.55rem;
-  padding: 0.05rem 0.55rem;
-  border: 1px solid transparent;
-  border-radius: 999px;
-  font-size: 0.78rem;
-  font-weight: 700;
-}
-
-.badge.league {
-  border-color: rgba(134, 201, 255, 0.16);
-  background: rgba(134, 201, 255, 0.12);
-  color: #9dd7ff;
-}
-
-.badge.discord {
-  border-color: rgba(162, 171, 255, 0.16);
-  background: rgba(88, 101, 242, 0.18);
-  color: #c8cdff;
-}
-
-.badge.lobby {
-  border-color: rgba(80, 190, 120, 0.18);
-  background: rgba(80, 190, 120, 0.16);
-  color: #bdf8cf;
 }
 
 .card-actions {
@@ -431,25 +394,8 @@
   min-width: 11rem;
 }
 
-.inline-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  color: var(--warning);
-  font-size: 0.86rem;
-  font-weight: 700;
-}
-
-.inline-status::before {
-  width: 0.52rem;
-  height: 0.52rem;
-  content: "";
-  border-radius: 50%;
-  background: currentColor;
-}
-
-.inline-status.ok {
-  color: var(--success);
+.state-mark.discord {
+  color: #aab2ff;
 }
 
 @keyframes friend-card-remove {

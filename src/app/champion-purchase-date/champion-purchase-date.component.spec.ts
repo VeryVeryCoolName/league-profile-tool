@@ -1,5 +1,6 @@
 import { NO_ERRORS_SCHEMA } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { BehaviorSubject, of } from 'rxjs';
 
 import { ChampionPurchaseDateComponent } from './champion-purchase-date.component';
 
@@ -34,6 +35,30 @@ describe('ChampionPurchaseDateComponent', () => {
 
   it('should create', () => {
     expect(component).toBeTruthy();
+  });
+
+  it('should load once League connects and reload for the next account', async () => {
+    const ready$ = new BehaviorSubject<boolean>(false);
+    const responses: Record<string, unknown> = {
+      '/lol-summoner/v1/current-summoner': {summonerId: 7},
+      '/lol-champions/v1/inventories/7/champions': [{id: 103, alias: 'Ahri', name: 'Ahri', ownership: {owned: true}, purchased: 1, skins: []}]
+    };
+    const other = new ChampionPurchaseDateComponent(
+      {requestCustomAPI: (_body: any, _method: string, endpoint: string) => Promise.resolve(responses[endpoint])} as any,
+      {apiVersion: () => of([])} as any,
+      {ready$} as any
+    );
+    other.ngOnInit();
+    expect(other.ownershipError).toContain('Start the League client');
+
+    ready$.next(true);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(other.ownershipError).toBe('');
+    expect(names(other.ownedChamps)).toEqual(['Ahri']);
+
+    ready$.next(false);
+    expect(names(other.ownedChamps)).toEqual(['Ahri']);
+    other.ngOnDestroy();
   });
 
   it('should filter the grid by the active roster', () => {

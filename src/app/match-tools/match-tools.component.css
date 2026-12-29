@@ -52,31 +52,6 @@ h3 {
   color: var(--muted);
 }
 
-.ready-pill,
-.phase-pill {
-  display: inline-flex;
-  align-items: center;
-  min-height: 1.85rem;
-  padding: 0.18rem 0.72rem;
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  background: var(--surface-soft);
-  color: var(--muted);
-  font-size: 0.78rem;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.ready-pill.active {
-  border-color: rgba(245, 200, 107, 0.4);
-  color: var(--warning);
-}
-
-.ready-pill.accepted {
-  border-color: rgba(94, 227, 154, 0.4);
-  color: var(--success);
-}
-
 .match-status-grid,
 .tool-grid,
 .champ-grid {
@@ -219,7 +194,7 @@ h3 {
   width: 3.15rem;
   height: 1.68rem;
   border: 1px solid var(--line-strong);
-  border-radius: 999px;
+  border-radius: 6px;
   background: rgba(255, 255, 255, 0.1);
   transition: background 140ms ease, border-color 140ms ease;
 }
@@ -231,7 +206,7 @@ h3 {
   width: 1.05rem;
   height: 1.05rem;
   content: "";
-  border-radius: 50%;
+  border-radius: 3px;
   background: #d7e4ee;
   transition: transform 140ms ease, background 140ms ease;
 }
@@ -249,10 +224,6 @@ h3 {
 .mat-form-field,
 .mat-mdc-form-field {
   width: 100%;
-}
-
-.phase-pill {
-  margin-bottom: 0;
 }
 
 .info-card {

@@ -45,7 +45,8 @@ const serve = process.argv.slice(1).some(value => value === '--serve');
 const REQUEST_TIMEOUT_MS = 20000;
 const MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
 const MAX_REQUEST_BODY_BYTES = 2 * 1024 * 1024;
-const MAX_EVENT_BUFFER_BYTES = 8 * 1024 * 1024;
+const MAX_EVENT_BUFFER_BYTES = 32 * 1024 * 1024;
+const MAX_FORWARDED_EVENT_BYTES = 4 * 1024 * 1024;
 const MAX_SETTINGS_BYTES = 256 * 1024;
 const DISCOVERY_TTL_MS = 15000;
 const EVENT_HANDSHAKE_TIMEOUT_MS = 15000;
@@ -387,11 +388,11 @@ function readSavedClientPath(): string {
 
 function readKnownClientPath(): string {
   const chosen = normalizeClientPath(readSavedClientPath() || readConfiguredClientPath());
-  if (chosen) return chosen;
+  if (chosen && isLeagueClientDirectory(chosen)) return chosen;
 
   const discovered = discoverClientInstalls();
   const running = discovered.find(install => fs.existsSync(path.join(install.path, 'lockfile')));
-  return (running || discovered[0])?.path || '';
+  return (running || discovered[0])?.path || chosen;
 }
 
 function normalizeClientPath(clientPath: string): string {
@@ -502,7 +503,7 @@ function registerIpcHandlers(): void {
     if (typeof text !== 'string' || text.length > MAX_RESPONSE_BYTES) {
       throw new Error('Invalid clipboard content.');
     }
-    clipboard.writeText(text);
+    return clipboard.writeText(text);
   });
   ipcMain.handle('lpt:open-external', (_event, targetUrl: string) => {
     if (!isAllowedExternalUrl(targetUrl)) {
@@ -602,6 +603,9 @@ function createWindow(): BrowserWindow {
 class LcuEventSocket {
   private socket: tls.TLSSocket | null = null;
   private frameBuffer = Buffer.alloc(0);
+  private pendingChunks: Buffer[] = [];
+  private pendingBytes = 0;
+  private neededBytes = 2;
   private handshakeBuffer = Buffer.alloc(0);
   private handshakeComplete = false;
   private closed = false;
@@ -701,11 +705,14 @@ class LcuEventSocket {
   }
 
   private receiveFrames(chunk: Buffer): void {
-    this.frameBuffer = Buffer.concat([this.frameBuffer, chunk]);
-    if (this.frameBuffer.length > MAX_EVENT_BUFFER_BYTES) {
-      this.finish('LCU event payload exceeded the supported size limit');
-      return;
-    }
+    this.pendingChunks.push(chunk);
+    this.pendingBytes += chunk.length;
+    if (this.frameBuffer.length + this.pendingBytes < this.neededBytes) return;
+
+    this.frameBuffer = Buffer.concat([this.frameBuffer, ...this.pendingChunks]);
+    this.pendingChunks = [];
+    this.pendingBytes = 0;
+    this.neededBytes = 2;
     while (this.frameBuffer.length >= 2) {
       const first = this.frameBuffer[0];
       const second = this.frameBuffer[1];
@@ -733,14 +740,17 @@ class LcuEventSocket {
 
       const maskOffset = offset;
       if (masked) offset += 4;
-      if (this.frameBuffer.length < offset + length) return;
+      if (this.frameBuffer.length < offset + length) {
+        this.neededBytes = offset + length;
+        return;
+      }
 
       const mask = masked ? this.frameBuffer.subarray(maskOffset, maskOffset + 4) : null;
       let payload: Buffer = this.frameBuffer.subarray(offset, offset + length);
       this.frameBuffer = this.frameBuffer.subarray(offset + length);
       if (masked && mask) payload = this.applyMask(payload, mask);
 
-      if (opcode === 1) this.handleText(payload.toString('utf8'));
+      if (opcode === 1 && payload.length <= MAX_FORWARDED_EVENT_BYTES) this.handleText(payload.toString('utf8'));
       if (opcode === 8) {
         this.finish('LCU event socket closed by server');
         return;
@@ -795,10 +805,19 @@ class LcuEventSocket {
   }
 }
 
-void app.whenReady().then(() => {
-  registerIpcHandlers();
-  createWindow();
-});
+if (serve || app.requestSingleInstanceLock()) {
+  app.on('second-instance', () => {
+    if (!win) return;
+    if (win.isMinimized()) win.restore();
+    win.focus();
+  });
+  void app.whenReady().then(() => {
+    registerIpcHandlers();
+    createWindow();
+  });
+} else {
+  app.quit();
+}
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
